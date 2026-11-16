@@ -851,41 +851,24 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
                           domain_anchor=cfg.domain_anchor,
                           exclude_topics=cfg.exclude_topics, methods=methods)
 
-    # Reconcile against Zotero: drop what's already in the collection, auto-file
-    # anything you already have elsewhere in your library, and keep only the
-    # genuinely-missing literature on the human search list.
-    collection_key, already, auto_added = "", 0, 0
-    if use_zotero and gc.have_zotero:
-        log("Reconciling against your Zotero collection...")
-        own: set[str] = set()
-        collection_key, ranked, already, auto_added = _zotero_filter(cfg, gc, ranked, own)
-        if collection_key:
-            log(f"In collection: {already} already | "
-                f"{auto_added} auto-added from your library | "
-                f"{len(ranked)} still missing")
-            cfg.zotero["collection_key"] = collection_key
-            config.save_project(cfg, directory)
-            # Every item in the collection gets a ledger row, and rabbitHole's own finds
-            # take THIS review's role — so the common case needs no decision from anyone
-            # at `collect`. Only what the human adds on top is left to code in.
-            corpus_ledger.sync(config.project_paths(directory), cfg, gc, own=own)
-    elif use_zotero:
+    # Cut the shortlist FIRST, then reconcile only it against Zotero. Reconciling the whole
+    # ranked pool (thousands of papers) filed any library item that matched ANY pool paper,
+    # however low it ranked: DigiPros' methods gather filed seven marketing and
+    # propensity-score papers into the project collection (2026-11-16). Only papers that
+    # earned a place on the list may be filed, counted as held, or listed.
+    shortlist, collection_key, already, auto_added, own = _curate(
+        cfg, gc, ranked, log, use_zotero=use_zotero and gc.have_zotero)
+    if collection_key:
+        cfg.zotero["collection_key"] = collection_key
+        config.save_project(cfg, directory)
+        # Every item in the collection gets a ledger row, and rabbitHole's own finds
+        # take THIS review's role — so the common case needs no decision from anyone
+        # at `collect`. Only what the human adds on top is left to code in.
+        corpus_ledger.sync(config.project_paths(directory), cfg, gc, own=own)
+    elif use_zotero and not gc.have_zotero:
         print("\n[note] No Zotero credentials — listing all candidates "
               "(can't tell which you already have). "
               "Add a Zotero key to ~/.config/rabbithole/config.toml to enable.")
-
-    # Floor scale depends on the ranking method: LLM scores are 0-10 (default
-    # floor 6), embedding cosine is 0-1 (no floor by default -> just take top N).
-    rank_method = cfg.ranking.get("method", "embedding")
-    default_floor = 6.0 if rank_method == "llm" else 0.0
-    floor = float(cfg.ranking.get("min_score", default_floor))
-    qualified = [c for c in ranked if c.relevance >= floor]
-    max_arxiv_frac = float(cfg.ranking.get("max_arxiv_fraction", 0.25))
-    shortlist = _cap_arxiv(qualified, cfg.target_max, max_arxiv_frac)
-    arxiv_n = sum(1 for c in shortlist if filters.is_arxiv(c))
-    log(f"Curated: {len(shortlist)} of {len(ranked)} "
-        f"(method={rank_method}, floor={floor:g}, arxiv={arxiv_n}/{len(shortlist)}) "
-        f"— target {cfg.target_max}")
 
     topic_yield = _per_topic_yield(cfg, query_origin, kept, shortlist, log)
 
@@ -1062,6 +1045,36 @@ def _zotero_filter(cfg, gc, ranked: list[Candidate], own: set[str] | None = None
             continue
         kept.append(c)
     return coll, kept, already, added
+
+
+def _curate(cfg, gc, ranked: list[Candidate], log, *, use_zotero: bool):
+    """The curated list, then the Zotero reconcile ON THAT LIST ONLY.
+
+    Returns (shortlist, collection_key, already, auto_added, own): shortlist is what the
+    human still has to fetch; already / auto_added count shortlisted papers the collection
+    held or that were filed from the library; own is the item keys this search matched."""
+    # Floor scale depends on the ranking method: LLM scores are 0-10 (default
+    # floor 6), embedding cosine is 0-1 (no floor by default -> just take top N).
+    rank_method = cfg.ranking.get("method", "embedding")
+    default_floor = 6.0 if rank_method == "llm" else 0.0
+    floor = float(cfg.ranking.get("min_score", default_floor))
+    qualified = [c for c in ranked if c.relevance >= floor]
+    max_arxiv_frac = float(cfg.ranking.get("max_arxiv_fraction", 0.25))
+    shortlist = _cap_arxiv(qualified, cfg.target_max, max_arxiv_frac)
+    arxiv_n = sum(1 for c in shortlist if filters.is_arxiv(c))
+    log(f"Curated: {len(shortlist)} of {len(ranked)} "
+        f"(method={rank_method}, floor={floor:g}, arxiv={arxiv_n}/{len(shortlist)}) "
+        f"— target {cfg.target_max}")
+
+    own: set[str] = set()
+    collection_key, already, auto_added = "", 0, 0
+    if use_zotero:
+        log("Reconciling the curated list against your Zotero collection...")
+        collection_key, shortlist, already, auto_added = _zotero_filter(cfg, gc, shortlist, own)
+        if collection_key:
+            log(f"Of the curated list: {already} already in the collection | "
+                f"{auto_added} filed from your library | {len(shortlist)} still missing")
+    return shortlist, collection_key, already, auto_added, own
 
 
 def _pin_collection(key: str) -> None:
@@ -1241,8 +1254,8 @@ def _write_gather_log(cfg, gc, paths, shortlist, collection_key: str, stats: dic
     if stats.get("vocab_added"):
         lines.append(f"  Vocabulary expansion (learned terms): +{stats['vocab_added']}")
     if collection_key:
-        lines.append(f"  Already in Zotero collection: {stats['already']}")
-        lines.append(f"  Auto-added from your library: {stats['auto_added']}")
+        lines.append(f"  Already in Zotero collection (of the curated list): {stats['already']}")
+        lines.append(f"  Filed from your library (of the curated list): {stats['auto_added']}")
     lines += [
         f"  Listed ({label}): {len(shortlist)}  "
         f"({stats['oa_links']} with an OA PDF link)",
