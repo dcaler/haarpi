@@ -854,6 +854,12 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
                 log(f"Vocabulary expansion: +{vocab_added} candidate(s) the "
                     f"original vocabulary missed")
 
+    bare = sum(1 for c in kept if c.doi and not (c.abstract or "").strip())
+    if bare:
+        log(f"Looking up abstracts for {bare} candidate(s) that arrived without one...")
+        filled = sources.fill_abstracts(kept, gc.contact_email, gc.s2_api_key)
+        log(f"  filled {filled} of {bare}")
+
     log("Ranking by relevance...")
     ranked = ranking.rank(kept, cfg.topic, cfg.focus, brain,
                           method=cfg.ranking.get("method", "embedding"),
@@ -862,6 +868,7 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
                           gather_topics=list(getattr(cfg, "gather_topics", None) or []),
                           domain_anchor=cfg.domain_anchor,
                           exclude_topics=cfg.exclude_topics, methods=methods)
+    _write_ranked_pool(paths, ranked)
 
     # Cut the shortlist FIRST, then reconcile only it against Zotero. Reconciling the whole
     # ranked pool (thousands of papers) filed any library item that matched ANY pool paper,
@@ -1163,6 +1170,24 @@ def _authors_str(c: Candidate) -> str:
     if len(names) > 6:
         names = names[:6] + ["et al."]
     return ", ".join(names)
+
+
+def _write_ranked_pool(paths, ranked: list[Candidate]) -> None:
+    """Save the whole ranked pool, one compact row a paper, in rank order.
+
+    Without it a missing paper cannot be traced: the 2026-11-16 DigiPros methods gather
+    missed most of the bench key, and nothing on disk said whether the search never found
+    those papers or the ranking buried them."""
+    rows = [{"rank": i + 1, "title": c.title, "doi": c.doi, "year": c.year,
+             "source": c.source, "best_query": c.best_query,
+             "presort": round(c.presort, 4), "relevance": round(c.relevance, 4),
+             "has_abstract": bool((c.abstract or "").strip())}
+            for i, c in enumerate(ranked)]
+    try:
+        (paths.work / "ranked_pool.json").write_text(
+            json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        print(f"  [warn] could not save the ranked pool: {e}", file=sys.stderr)
 
 
 def _write_candidates(cfg, paths, shortlist: list[Candidate],

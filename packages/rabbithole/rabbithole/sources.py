@@ -264,6 +264,80 @@ def title_overlap(a: str, b: str) -> float:
     return len(wa & wb) / len(wa | wb)
 
 
+def fill_abstracts(cands: list[Candidate], email: str, s2_api_key: str = "") -> int:
+    """Look up the abstract of every candidate that has a DOI but no abstract. Returns how many
+    were filled.
+
+    Crossref records mostly carry none, and dedup keeps a Crossref record whenever no other
+    source found the paper. The ranker then embedded a bare title and the LLM judge scored one:
+    in the 2026-11-16 DigiPros methods gather, 56 of the 84 listed papers reached the judge
+    with no abstract. Every one scored 8, and the classics the review needed were not among
+    them. OpenAlex is asked first (by DOI, 50 to a request), then Semantic Scholar's batch
+    endpoint for what OpenAlex lacks.
+    """
+    want: dict[str, list[Candidate]] = {}
+    for c in cands:
+        d = norm_doi(c.doi or "")
+        if d and not (c.abstract or "").strip():
+            want.setdefault(d, []).append(c)
+    if not want:
+        return 0
+    found: dict[str, str] = {}
+    dois = list(want)
+    try:
+        with _client(email) as cl:
+            for i in range(0, len(dois), 50):
+                chunk = dois[i:i + 50]
+                params = {"filter": "doi:" + "|".join(chunk), "per-page": 50,
+                          "select": "doi,abstract_inverted_index"}
+                if email:
+                    params["mailto"] = email
+                try:
+                    r = cl.get("https://api.openalex.org/works", params=params)
+                except httpx.HTTPError:
+                    continue
+                if r.status_code != 200:
+                    continue
+                for w in r.json().get("results", []) or []:
+                    ab = _openalex_abstract(w.get("abstract_inverted_index"))
+                    if ab:
+                        found[norm_doi(w.get("doi") or "")] = ab
+            rest = [d for d in dois if d not in found]
+            headers = {"x-api-key": s2_api_key} if s2_api_key else {}
+            for i in range(0, len(rest), 500):
+                chunk = rest[i:i + 500]
+                data = None
+                for attempt in range(4):
+                    _s2_throttle()
+                    try:
+                        r = cl.post("https://api.semanticscholar.org/graph/v1/paper/batch",
+                                    params={"fields": "abstract"},
+                                    json={"ids": [f"DOI:{d}" for d in chunk]},
+                                    headers=headers)
+                    except httpx.HTTPError:
+                        break
+                    if r.status_code == 429:
+                        import time as _t
+                        _t.sleep(min(5 * 2 ** attempt, 30))
+                        continue
+                    if r.status_code == 200:
+                        data = r.json()
+                    break
+                for d, it in zip(chunk, data or []):
+                    if it and (it.get("abstract") or "").strip():
+                        found[d] = it["abstract"].strip()
+    except OpenAlexBudgetSpent:
+        raise
+    except Exception as e:  # noqa: BLE001
+        _warn(f"abstract lookup failed part-way: {e}")
+    n = 0
+    for d, ab in found.items():
+        for c in want.get(d, []):
+            c.abstract = ab
+            n += 1
+    return n
+
+
 def resolve_by_doi(doi: str, email: str) -> Candidate | None:
     """Full metadata for a known DOI, via OpenAlex (Crossref fallback)."""
     doi = norm_doi(doi)

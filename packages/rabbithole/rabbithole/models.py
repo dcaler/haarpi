@@ -63,6 +63,9 @@ class Candidate:
     zotero_key: str = ""
     attachment_key: str = ""
     relevance: float = 0.0       # filled by ranking
+    # The embedding pre-sort score, kept after the LLM judge overwrites .relevance: a methods
+    # list breaks the judge's ties on it, and the saved ranked pool shows where a paper stood.
+    presort: float = 0.0
     # Set during report ingest:
     pdf_path: str = ""
     fulltext: str = ""

@@ -168,21 +168,38 @@ def rank(candidates: list[Candidate], topic: str, focus: str,
                        + 0.15 * _cite_score(c, max_cpy)
                        + 0.10 * _venue_prestige(c)
                        + 0.12 * _review_bonus(c))
+        c.presort = c.relevance
 
     ranked = sorted(candidates, key=lambda c: c.relevance, reverse=True)
 
     # 2) expert LLM re-rank of the top N — the relevance/domain gate (default).
     if method == "llm":
-        n = min(rerank_top_n or max(target * 2, 25), len(ranked))
+        n = min(rerank_top_n or _default_head(target, asks, methods), len(ranked))
         if n > 0:
-            ranked = _head_with_ask_share(ranked, asks, n)
+            ranked = _head_with_ask_share(ranked, asks, n, even=methods)
             print(f"  {runlog.stamp()}Expert LLM re-rank of top {n}...")
             ranked = _llm_rerank(ranked, topic, focus, brain, n,
                                  domain_anchor, exclude_topics, max_cpy, methods=methods)
     return ranked
 
 
-def _head_with_ask_share(ranked: list[Candidate], asks: list[str], n: int) -> list[Candidate]:
+# A methods review's families ARE the review, and each needs its own handful of precedents.
+# The default head of 2 x target (180 for DigiPros) left about 30 judged papers per family
+# out of 700-1,300 found, so a classic the embedding placed 40th in its family never reached
+# the judge (2026-11-16: M4 2/19, M5 1/26, M6 0/15 against the bench key). Judging is cheap
+# (180 took under 90 s), so a methods head gives every family this many.
+METHODS_JUDGED_PER_FAMILY = 80
+
+
+def _default_head(target: int, asks: list[str], methods: bool) -> int:
+    n = max(target * 2, 25)
+    if methods and asks:
+        n = max(n, METHODS_JUDGED_PER_FAMILY * len(asks))
+    return n
+
+
+def _head_with_ask_share(ranked: list[Candidate], asks: list[str], n: int,
+                         even: bool = False) -> list[Candidate]:
     """Reorder so every reviewer ask reaches the LLM re-rank head, not only the loudest.
 
     Scoring each ask separately gets its papers a fair SCORE; it does not get them a fair
@@ -190,10 +207,13 @@ def _head_with_ask_share(ranked: list[Candidate], asks: list[str], n: int) -> li
     matches would otherwise fill a 90-slot head on its own while a thinner ask — the kind most
     likely to be a real gap, and the reason the cycle exists — never reaches the judge that
     decides what is curated. Each ask is guaranteed a floor; overall rank fills the rest.
+
+    ``even`` (a methods review) splits the head evenly between the families: there is no
+    standing focus competing for it, and a family is not less needed for being thinly matched.
     """
     if not asks or n >= len(ranked):
         return ranked
-    floor = max(1, n // (len(asks) + 1) // 2)
+    floor = max(1, n // len(asks)) if even else max(1, n // (len(asks) + 1) // 2)
     head: list[Candidate] = []
     seen: set[int] = set()
     for ask in asks:
@@ -287,6 +307,15 @@ def _llm_rerank(ranked: list[Candidate], topic: str, focus: str,
         # .relevance holds the pure topical-fit score; the downstream floor is
         # applied to THIS, so prestige can never rescue off-topic work.
         c.relevance = topical
+    if methods:
+        # A methods list breaks the judge's ties on how closely the paper matches its family,
+        # not on prestige. The judge gives most of its head the same score, so a prestige
+        # tie-break hands the list to the most-cited papers that merely USE a procedure:
+        # Higgins' heterogeneity index, Hozo's median-and-range formula and Wooldridge's
+        # cluster-sample methods filled DigiPros' 2026-11-16 list over the bootstrap
+        # comparisons it needed.
+        head.sort(key=lambda c: (c.relevance, c.presort), reverse=True)
+        return head + ranked[top_n:]
     # But order the survivors by a quality-augmented key, so that AMONG on-topic
     # papers the high-velocity, top-tier-venue, and review/synthesis ones surface to
     # the top of the list.
