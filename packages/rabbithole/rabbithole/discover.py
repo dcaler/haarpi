@@ -318,7 +318,9 @@ def _topic_queries(brain: Brain, cfg, topic: str, methods: bool = False) -> list
         return [topic.strip()][:1]
     # Fail toward searching SOMETHING for this ask: an empty expansion silently drops the
     # reviewer's request, which is the failure this whole channel exists to close.
-    return out[:4] or [topic.strip()][:1]
+    # A methods ask lists the procedures in contention, and each needs its own query: four
+    # slots left most of DigiPros' M4 list (block length, m-out-of-n, short sequences) unsearched.
+    return out[:10 if methods else 4] or [topic.strip()][:1]
 
 
 def _per_topic_yield(cfg, query_origin: dict[str, str], candidates: list[Candidate],
@@ -423,11 +425,14 @@ problems, in the methodologists' own vocabulary, and nothing about any subject m
 Return 8-10 queries total as a JSON array"""
 
 _METHODS_TOPIC_QUERY_SYS = METHODS_STANCE + """
-You are given ONE procedure (a methodological family) and what must be defended about it.
-Produce 3-4 SHORT keyword queries (3-8 words each) that reach sources showing how that
-procedure is carried out and parameterised, AND at least one aimed at its alternatives or
-its criticism (comparisons, simulation studies, bias, when it fails), using the vocabulary
-methodologists use for it. No subject matter, no application field.
+You are given ONE methodological family and what must be defended about it: a list of the
+procedures, settings and conditions in contention (e.g. "iid vs block / stationary bootstrap,
+subsampling; block length; validity for short sequences").
+Produce SHORT keyword queries (3-8 words each), in the vocabulary methodologists use:
+- one for EACH procedure, setting or condition the list names, so none goes unsearched;
+- at least two aimed at criticism and comparison: when a named procedure fails, simulation
+  studies comparing them, bias under the named condition.
+Between 4 and 10 queries in all. No subject matter, no application field.
 Respond with ONLY a JSON array of query strings, no other text."""
 
 

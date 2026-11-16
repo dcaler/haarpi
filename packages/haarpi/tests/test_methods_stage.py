@@ -159,3 +159,27 @@ def test_each_family_becomes_its_own_gather_ask_with_what_must_be_defended(tmp_p
                                  "Resampling ordered data: block bootstrap."]
     assert cfg.topic.startswith("how to carry out: Sequence dissimilarity")
     assert "firm funding" not in cfg.research_prompt
+
+
+def test_a_wrapped_need_to_defend_bullet_is_read_whole():
+    """DigiPros' brief is hard-wrapped; reading only the bullet's first line cut every family
+    mid-phrase, and M6 lost the very condition it exists to defend (2026-11-16)."""
+    brief = ("# Title\n\n## M6 — Hierarchical resampling\n"
+             "- **Used in:** Q3.\n"
+             "- **Need to defend:** two-stage / hierarchical bootstrap; nested random-effects\n"
+             "  estimators of variance components; bias when the within-run variance is itself\n"
+             "  a bootstrap estimate.\n"
+             "- **Covered:** none directly.\n\n"
+             "## M4 — Resampling ordered data\n"
+             "- **Need to defend:** block bootstrap; block length.\n")
+    assert planner._scope_families(brief) == [
+        "Hierarchical resampling: two-stage / hierarchical bootstrap; nested random-effects "
+        "estimators of variance components; bias when the within-run variance is itself a "
+        "bootstrap estimate.",
+        "Resampling ordered data: block bootstrap; block length."]
+
+
+def test_the_brief_is_kept_out_by_whole_sentence():
+    assert planner._first_sentence(
+        "A method for X — the first. ABMs record every action, yet more") == \
+        "A method for X — the first."

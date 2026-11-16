@@ -43,7 +43,7 @@ class _Brain:
         self.calls.append((prompt, sys))
         if "audit" in sys:
             return "OK"
-        if "ONE procedure" in sys:
+        if "ONE methodological family" in sys:
             return '["block bootstrap critique"]'
         return '["optimal matching substitution costs", "optimal matching critique"]'
 
@@ -171,3 +171,21 @@ def test_a_methods_review_mints_a_methodsreview_not_a_litreview(project, monkeyp
     assert "## Narrative Review" in md.read_text()     # graft and docxio split on it
     from rabbithole import steering
     assert steering._draft_reviews(str(project / "methodsReview")) == [md]
+
+
+def test_a_methods_ask_gets_a_query_for_each_procedure_it_names(monkeypatch):
+    """Four slots left most of DigiPros' M4 list unsearched (2026-11-16)."""
+    from types import SimpleNamespace
+    from rabbithole import discover
+
+    class _Brain:
+        def coordinator(self, prompt, system, num_ctx=None):
+            return '["iid bootstrap dependent data", "moving block bootstrap", ' \
+                   '"stationary bootstrap", "subsampling time series", ' \
+                   '"m out of n bootstrap", "block length selection", ' \
+                   '"bootstrap short time series", "block bootstrap simulation comparison"]'
+
+    cfg = SimpleNamespace(exclude_topics="", topic="t")
+    qs = discover._topic_queries(_Brain(), cfg, "Resampling: iid vs block ...", methods=True)
+    assert len(qs) == 8
+    assert len(discover._topic_queries(_Brain(), cfg, "ask", methods=False)) == 4

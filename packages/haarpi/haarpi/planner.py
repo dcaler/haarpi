@@ -2580,23 +2580,52 @@ def _scope_anchor(scope: str) -> str:
 def _scope_families(scope: str) -> list[str]:
     """One gather ask per family: its name and what must be defended about it, in the brief's
     own procedural vocabulary. Each becomes guaranteed search slots and its own yield line,
-    so a family the literature does not answer is reported rather than crowded out."""
-    out, cur = [], None
+    so a family the literature does not answer is reported rather than crowded out.
+
+    The "Need to defend" bullet is read WHOLE, continuation lines included. A brief is
+    hard-wrapped markdown, and reading only the bullet's first line cut every DigiPros family
+    mid-phrase ("...the cost debate (theory-driven vs"): M4 lost "block length; validity for
+    short sequences" and M6 lost "bias when the within-run variance is itself a bootstrap
+    estimate", and the search and the ranking both judged against the stumps (2026-11-16)."""
+    out, cur, defend = [], None, None
+
+    def close():
+        if cur:
+            out.append(f"{cur}: {' '.join(defend)}" if defend else cur)
+
     for line in scope.splitlines():
         mt = re.match(r"#{2,}\s+(.*)", line.strip())
         if mt:
-            if cur:
-                out.append(cur)
+            close()
             name = re.sub(r"^[A-Z]?\d+[.)]?\s*[—–:-]\s*", "", mt.group(1)).strip()
             skip = not name or re.search(r"\bcovered\b|not needed|out of scope", name, re.I)
-            cur = None if skip else name
+            cur, defend = (None if skip else name), None
+            continue
+        if cur is None:
             continue
         nd = re.match(r"\s*[-*]\s*\*\*Need to defend:\*\*\s*(.*)", line)
-        if cur and nd:
-            cur = f"{cur}: {nd.group(1).strip()}"
-    if cur:
-        out.append(cur)
-    return [f[:400] for f in out]
+        if nd:
+            defend = [nd.group(1).strip()] if nd.group(1).strip() else []
+            continue
+        if defend is not None:
+            # A continuation is an indented, non-bullet line; a blank line, a new bullet or
+            # anything flush-left ends the bullet.
+            if line.strip() and line[:1].isspace() and not re.match(r"\s*[-*+]\s", line):
+                defend.append(line.strip())
+            else:
+                close()
+                cur, defend = None, None
+    close()
+    return out
+
+
+def _first_sentence(text: str, limit: int = 300) -> str:
+    """The brief's first sentence, never a cut mid-word: `brief[:200]` handed DigiPros' methods
+    search "ABMs record every action of every agent, yet" as a thing to keep out."""
+    t = " ".join((text or "").split())
+    m = re.match(r"(.+?[.!?])(\s|$)", t)
+    s = m.group(1) if m else t
+    return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0]
 
 
 def _seed_methods_config(root: Path, m: project.Manifest) -> None:
@@ -2618,8 +2647,7 @@ def _seed_methods_config(root: Path, m: project.Manifest) -> None:
     cfg = rh.ProjectConfig(
         project_name=m.name,
         trundlr_project_id=m.trundlr_project_id,
-        topic="how to carry out: " + "; ".join(
-            f.split(":")[0] for f in _scope_families(scope))[:300],
+        topic="how to carry out: " + "; ".join(f.split(":")[0] for f in _scope_families(scope)),
         focus=("sources where someone carried out, specified, compared or criticised one of "
                "these procedures, citable as precedent for how it is done; the procedure is "
                "the interest, not what the source's study was about"),
@@ -2630,7 +2658,7 @@ def _seed_methods_config(root: Path, m: project.Manifest) -> None:
             "and defend the choices it makes, and what the standing critiques of them are — so "
             "that each can be justified at review.\n\n" + scope),
         domain_anchor=_scope_anchor(scope),
-        exclude_topics=(f"{m.brief[:200]}; substantive applications carrying no "
+        exclude_topics=(f"{_first_sentence(m.brief)}; substantive applications carrying no "
                         f"methodological contribution"),
         target_min=20, target_max=25,
     )
