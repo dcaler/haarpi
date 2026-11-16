@@ -93,6 +93,7 @@ def test_the_scope_brief_is_what_seeds_the_methods_config(tmp_path):
     assert "Optimal matching" in cfg.domain_anchor
     assert "methodological contribution" in cfg.exclude_topics
     assert cfg.target_max <= 30, "a methods review is small by design"
+    assert cfg.include_preprints, "the newest answer to a critique is often a working paper"
 
 
 def test_seeding_never_overwrites_an_edited_config(tmp_path):

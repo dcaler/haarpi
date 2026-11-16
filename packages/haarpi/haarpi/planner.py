@@ -2660,6 +2660,9 @@ def _seed_methods_config(root: Path, m: project.Manifest) -> None:
         domain_anchor=_scope_anchor(scope),
         exclude_topics=(f"{_first_sentence(m.brief)}; substantive applications carrying no "
                         f"methodological contribution"),
+        # The frontier of a methods argument is often a working paper not yet published (or
+        # in a package): the newest answer to a critique. Preprints in, labelled.
+        include_preprints=True,
         target_min=20, target_max=25,
     )
     d.mkdir(parents=True, exist_ok=True)
