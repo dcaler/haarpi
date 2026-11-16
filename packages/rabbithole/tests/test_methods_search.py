@@ -189,3 +189,40 @@ def test_a_methods_ask_gets_a_query_for_each_procedure_it_names(monkeypatch):
     qs = discover._topic_queries(_Brain(), cfg, "Resampling: iid vs block ...", methods=True)
     assert len(qs) == 8
     assert len(discover._topic_queries(_Brain(), cfg, "ask", methods=False)) == 4
+
+
+class _Stop(Exception):
+    pass
+
+
+def _gather_until_queries(monkeypatch, review_dir):
+    seen = {}
+
+    def stop(brain, cfg, methods=False):
+        seen["preprints"] = cfg.include_preprints
+        raise _Stop
+
+    monkeypatch.setattr(discover, "_make_gather_brain",
+                        lambda cfg, gc: types.SimpleNamespace(backend="ollama"))
+    monkeypatch.setattr(discover, "_generate_queries", stop)
+    with pytest.raises(_Stop):
+        discover.run(str(review_dir), use_zotero=False)
+    return seen["preprints"]
+
+
+def test_a_methods_gather_always_takes_preprints(project, monkeypatch):
+    """A working paper can carry a new procedure the methods review must acknowledge even when
+    it is not adopted, so preprints are in whatever the config says (Cale, 2026-11-16)."""
+    f = project / "methodsReview" / "methodsreview.yaml"
+    d = yaml.safe_load(f.read_text())
+    d.update(gather_topics=["Resampling: block bootstrap"], include_preprints=False)
+    f.write_text(yaml.safe_dump(d))
+    assert _gather_until_queries(monkeypatch, project / "methodsReview") is True
+
+
+def test_a_literature_gather_keeps_its_own_preprint_setting(project, monkeypatch):
+    f = project / "litReview" / "litrev.yaml"
+    d = yaml.safe_load(f.read_text())
+    d.update(topic="t", include_preprints=False)
+    f.write_text(yaml.safe_dump(d))
+    assert _gather_until_queries(monkeypatch, project / "litReview") is False

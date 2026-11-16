@@ -646,6 +646,13 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
               "(domain_anchor and gather_topics are empty). Re-seed its config from "
               "METHODS_SCOPE.md before gathering.", file=sys.stderr)
         return 1
+    if methods and not cfg.include_preprints:
+        # A methods review always takes preprints, whatever its config says. A working paper
+        # can carry the newest procedure or the newest answer to a critique, which the review
+        # must acknowledge even where it is not adopted. The literature review keeps its own
+        # setting. (Cale, 2026-11-16.)
+        cfg.include_preprints = True
+        log("Methods search: preprints included (always, for a methods review).")
     if not cfg.topic and cfg.research_prompt and not methods:
         log("Extracting topic and focus from your research prompt...")
         cfg.topic, cfg.focus, cfg.domain_anchor, cfg.exclude_topics = (
