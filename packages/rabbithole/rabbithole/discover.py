@@ -307,20 +307,57 @@ def _topic_queries(brain: Brain, cfg, topic: str, methods: bool = False) -> list
                   f"Sub-topic to cover: {topic}\n"
                   f"Keep out: {cfg.exclude_topics or '(nothing specific)'}\n\n"
                   f"Search queries (JSON array):")
-    try:
-        raw = brain.coordinator(prompt, _METHODS_TOPIC_QUERY_SYS if methods else _TOPIC_QUERY_SYS,
-                                num_ctx=4096)
-        m = re.search(r"\[.*\]", raw, re.DOTALL)
-        out = [str(q).strip() for q in (json.loads(m.group(0)) if m else []) if str(q).strip()]
-    except Exception as e:  # noqa: BLE001 — a failed expansion must not lose the general queries
-        print(f"  [warn] could not expand the ask {topic[:60]!r} into queries ({e}); "
-              f"searching it verbatim.", file=sys.stderr)
-        return [topic.strip()][:1]
-    # Fail toward searching SOMETHING for this ask: an empty expansion silently drops the
-    # reviewer's request, which is the failure this whole channel exists to close.
+    sys_prompt = _METHODS_TOPIC_QUERY_SYS if methods else _TOPIC_QUERY_SYS
+    out: list[str] = []
+    # Two tries. DigiPros' 2026-11-17 methods gather got a reply with no JSON list for its M1
+    # ask, fell back to searching the 200-character ask verbatim, found 6 papers where the run
+    # before found 1,213, and said nothing about it.
+    for attempt in (1, 2):
+        try:
+            raw = brain.coordinator(prompt, sys_prompt, num_ctx=4096)
+            m = re.search(r"\[.*\]", raw, re.DOTALL)
+            out = [str(q).strip() for q in (json.loads(m.group(0)) if m else [])
+                   if str(q).strip()]
+        except Exception as e:  # noqa: BLE001 — a failed expansion must not lose the general queries
+            print(f"  [warn] query expansion for the ask {topic[:60]!r} failed "
+                  f"(try {attempt}): {e}", file=sys.stderr)
+            out = []
+        if out:
+            break
     # A methods ask lists the procedures in contention, and each needs its own query: four
     # slots left most of DigiPros' M4 list (block length, m-out-of-n, short sequences) unsearched.
-    return out[:10 if methods else 4] or [topic.strip()][:1]
+    if out:
+        return out[:10 if methods else 4]
+    # Fail toward searching SOMETHING for this ask: an empty expansion silently drops the
+    # reviewer's request, which is the failure this whole channel exists to close.
+    fallback = _procedure_names(topic) if methods else []
+    fallback = fallback or [topic.strip()][:1]
+    print(f"  [warn] no queries came back for the ask {topic[:60]!r}; searching "
+          + (f"its {len(fallback)} named procedure(s) instead." if len(fallback) > 1
+             else "it verbatim."), file=sys.stderr)
+    return fallback[:10]
+
+
+def _procedure_names(ask: str) -> list[str]:
+    """The procedures a methods ask names, as short search phrases: its heading, then each
+    clause, a bracketed list counting as clauses of its own (that is where an ask names its
+    alternatives: "dynamic time warping"), 'e.g.' dropped and each cut to eight words. A whole
+    ask searched verbatim is 200 characters and finds nothing."""
+    head, _, rest = ask.partition(":")
+    rest = re.sub(r"[()]", ";", rest)
+    out, seen = [], set()
+    for part in [head] + re.split(r"[;,]", rest):
+        part = re.sub(r"\be\.g\.?|\bi\.e\.?|\betc\.?", " ", part)
+        part = re.sub(r"[^\w/' -]", " ", part)
+        words = part.split()
+        while words and words[0].lower() in ("and", "or", "vs"):
+            words = words[1:]
+        words = words[:8]
+        q = " ".join(words)
+        if len(words) >= 2 and q.lower() not in seen:
+            seen.add(q.lower())
+            out.append(q)
+    return out
 
 
 def _per_topic_yield(cfg, query_origin: dict[str, str], candidates: list[Candidate],

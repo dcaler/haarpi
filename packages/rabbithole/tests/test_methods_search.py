@@ -226,3 +226,43 @@ def test_a_literature_gather_keeps_its_own_preprint_setting(project, monkeypatch
     d.update(topic="t", include_preprints=False)
     f.write_text(yaml.safe_dump(d))
     assert _gather_until_queries(monkeypatch, project / "litReview") is False
+
+
+# ── an ask whose query expansion comes back empty (DigiPros M1, 2026-11-17) ──────────────
+
+class _Flaky:
+    """Replies with prose the first time, a JSON list the second."""
+
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), 0
+
+    def coordinator(self, prompt, sys, **k):
+        self.calls += 1
+        return self.replies.pop(0) if self.replies else "no list here"
+
+
+_M1 = ("Sequence dissimilarity for event/state sequences: optimal matching and its "
+       "substitution/indel cost debate (theory-driven vs data-driven costs); alternatives "
+       "(e.g. subsequence-, timing- and duration-sensitive measures, dynamic time warping).")
+
+
+def test_an_empty_expansion_is_retried_once():
+    b = _Flaky(["Here are some ideas.", '["optimal matching costs", "dynamic time warping"]'])
+    cfg = types.SimpleNamespace(exclude_topics="", topic="t")
+    assert discover._topic_queries(b, cfg, _M1, methods=True) == [
+        "optimal matching costs", "dynamic time warping"]
+    assert b.calls == 2
+
+
+def test_a_methods_ask_with_no_queries_searches_its_procedures_and_says_so(capsys):
+    cfg = types.SimpleNamespace(exclude_topics="", topic="t")
+    qs = discover._topic_queries(_Flaky([]), cfg, _M1, methods=True)
+    assert "dynamic time warping" in qs and "theory-driven vs data-driven costs" in qs
+    assert _M1 not in qs and all(len(q.split()) <= 8 for q in qs)
+    assert "no queries came back" in capsys.readouterr().err
+
+
+def test_a_literature_ask_with_no_queries_is_still_searched_verbatim():
+    cfg = types.SimpleNamespace(exclude_topics="", topic="t")
+    ask = "households draw down savings in recessions"
+    assert discover._topic_queries(_Flaky([]), cfg, ask, methods=False) == [ask]
