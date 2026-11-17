@@ -169,13 +169,41 @@ def _scored(n, fam, rel=8.0):
     return out
 
 
-def test_a_methods_gather_lists_every_paper_the_judge_passed():
-    # 1696: the top 90 by fit kept one M3 paper of the 24 that passed.
-    ranked = _scored(80, "M2") + _scored(24, "M3") + _scored(10, "M1", rel=2.0)
-    cfg = SimpleNamespace(ranking={"method": "llm"}, target_max=90)
-    short, *_ = discover._curate(cfg, None, ranked, lambda m: None, use_zotero=False,
+def _mcfg():
+    return SimpleNamespace(ranking={"method": "llm"}, target_max=90,
+                           gather_topics=["M1", "M2", "M3"])
+
+
+def test_a_methods_list_is_five_a_family_whatever_the_target():
+    # 1696: the top 90 by fit kept one M3 paper; 1698: listing all that passed sent 280 to fetch.
+    ranked = _scored(80, "M2") + _scored(24, "M3") + _scored(10, "M1")
+    short, *_ = discover._curate(_mcfg(), None, ranked, lambda m: None, use_zotero=False,
                                  methods=True)
-    assert len(short) == 104 and sum(c.best_query == "M3" for c in short) == 24
+    assert len(short) == 15
+    assert [sum(c.best_query == f for c in short) for f in ("M1", "M2", "M3")] == [5, 5, 5]
+
+
+def test_a_family_short_of_papers_gives_its_places_to_the_rest():
+    ranked = _scored(20, "M2") + _scored(20, "M3") + _scored(2, "M1") + _scored(9, "M1", rel=2.0)
+    short, *_ = discover._curate(_mcfg(), None, ranked, lambda m: None, use_zotero=False,
+                                 methods=True)
+    assert len(short) == 15 and sum(c.best_query == "M1" for c in short) == 2
+    assert all(c.relevance >= 6 for c in short)
+
+
+def test_a_methods_list_keeps_the_rank_order_so_canon_wins_ties():
+    canon, plain = _scored(1, "M1")[0], _scored(6, "M1")
+    canon.title = "Canon"
+    short = discover._methods_list([canon] + plain, ["M1"], 5, 0.25)
+    assert short[0] is canon and len(short) == 5
+
+
+def test_preprints_are_capped_on_a_methods_list():
+    pre = _scored(5, "M1")
+    for c in pre:
+        c.source, c.item_type = "arxiv", "preprint"
+    short = discover._methods_list(pre + _scored(5, "M2"), ["M1", "M2"], 5, 0.25)
+    assert sum(filters.is_arxiv(c) for c in short) <= 3
 
 
 def test_a_literature_gather_still_cuts_at_its_target():

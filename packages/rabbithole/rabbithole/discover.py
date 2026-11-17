@@ -1122,16 +1122,23 @@ def _curate(cfg, gc, ranked: list[Candidate], log, *, use_zotero: bool,
     floor = float(cfg.ranking.get("min_score", default_floor))
     qualified = [c for c in ranked if c.relevance >= floor]
     max_arxiv_frac = float(cfg.ranking.get("max_arxiv_fraction", 0.25))
-    # A methods gather lists every paper the judge passed: gather casts the net, and the cards
-    # and the FP gate judge fitness. A top-N cut ordered the passing papers by embedding fit,
-    # so the families whose words match their queries closely took the list: DigiPros 1696
-    # passed 289, 24 of them for M3, and the top 90 kept one M3 paper while M2 and M6 took 61.
-    target = len(qualified) if methods else cfg.target_max
-    shortlist = _cap_arxiv(qualified, target, max_arxiv_frac)
+    # A methods list is sized to the paper, not the pool. A methods section cites 5-10 sources
+    # (15-20 is huge), and the user fetches no more than 50 in a sitting, so the list is
+    # METHODS_LIST_PER_FAMILY a family: enough for the cards and the FP gate to choose from.
+    # Each family gets its own places, because a global cut ordered by embedding fit gave the
+    # list to the families whose words match their queries closely (DigiPros 1696: M3 got 1 of
+    # 90), and listing every paper the judge passed sent 280 to fetch (1698).
+    asks = list(getattr(cfg, "gather_topics", None) or [])
+    if methods and asks:
+        shortlist = _methods_list(qualified, asks, METHODS_LIST_PER_FAMILY, max_arxiv_frac)
+        how = f"— {METHODS_LIST_PER_FAMILY} a family, {len(asks)} families"
+    else:
+        shortlist = _cap_arxiv(qualified, cfg.target_max, max_arxiv_frac)
+        how = f"— target {cfg.target_max}"
     arxiv_n = sum(1 for c in shortlist if filters.is_arxiv(c))
     log(f"Curated: {len(shortlist)} of {len(ranked)} "
         f"(method={rank_method}, floor={floor:g}, arxiv={arxiv_n}/{len(shortlist)}) "
-        + ("— every paper that passed the judge" if methods else f"— target {cfg.target_max}"))
+        + how)
 
     own: set[str] = set()
     collection_key, already, auto_added = "", 0, 0
@@ -1163,6 +1170,40 @@ def _pin_collection(key: str) -> None:
     except Exception as e:  # noqa: BLE001 — pinning is a safeguard, not a precondition
         print(f"  [warn] could not pin the Zotero collection in haarpi.yaml ({e})",
               file=sys.stderr)
+
+
+METHODS_LIST_PER_FAMILY = 5
+
+
+def _methods_list(qualified: list[Candidate], asks: list[str], per_family: int,
+                  max_arxiv_frac: float) -> list[Candidate]:
+    """per_family places for each ask, in rank order (score, then canon, then fit); a family
+    short of passing papers gives its places to the best of the rest. Preprints are capped at
+    max_arxiv_frac of the list, as on the literature path."""
+    total = per_family * len(asks)
+    max_arxiv = total if max_arxiv_frac >= 1.0 else max(1, round(total * max_arxiv_frac))
+    taken: dict[str, int] = {a: 0 for a in asks}
+    picked, arxiv_n, rest = [], 0, []
+    for c in qualified:
+        if filters.is_arxiv(c) and arxiv_n >= max_arxiv:
+            continue
+        a = c.best_query
+        if a in taken and taken[a] < per_family:
+            taken[a] += 1
+            arxiv_n += filters.is_arxiv(c)
+            picked.append(c)
+        else:
+            rest.append(c)
+    for c in rest:
+        if len(picked) >= total:
+            break
+        if filters.is_arxiv(c):
+            if arxiv_n >= max_arxiv:
+                continue
+            arxiv_n += 1
+        picked.append(c)
+    order = {id(c): i for i, c in enumerate(qualified)}
+    return sorted(picked, key=lambda c: order[id(c)])
 
 
 def _cap_arxiv(ranked: list[Candidate], target: int, max_fraction: float) -> list[Candidate]:
