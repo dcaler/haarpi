@@ -156,3 +156,60 @@ def test_a_canon_paper_wins_a_tie_with_a_merely_similar_one(monkeypatch):
     out = discover._canon_pass(_cfg(), SimpleNamespace(contact_email=""), _Flat(), head,
                                lambda m: None)
     assert out[0] is canon
+
+
+# ── the methods cut and one work under two DOIs (2026-11-17) ─────────────────
+
+def _scored(n, fam, rel=8.0):
+    out = []
+    for i in range(n):
+        c = Candidate(title=f"{fam} paper {i}", doi=f"10.1/{fam}{i}", best_query=fam)
+        c.relevance = rel
+        out.append(c)
+    return out
+
+
+def test_a_methods_gather_lists_every_paper_the_judge_passed():
+    # 1696: the top 90 by fit kept one M3 paper of the 24 that passed.
+    ranked = _scored(80, "M2") + _scored(24, "M3") + _scored(10, "M1", rel=2.0)
+    cfg = SimpleNamespace(ranking={"method": "llm"}, target_max=90)
+    short, *_ = discover._curate(cfg, None, ranked, lambda m: None, use_zotero=False,
+                                 methods=True)
+    assert len(short) == 104 and sum(c.best_query == "M3" for c in short) == 24
+
+
+def test_a_literature_gather_still_cuts_at_its_target():
+    cfg = SimpleNamespace(ranking={"method": "llm"}, target_max=90)
+    short, *_ = discover._curate(cfg, None, _scored(120, "T"), lambda m: None,
+                                 use_zotero=False)
+    assert len(short) == 90
+
+
+def _tib(doi, title, family):
+    return Candidate(title=title, doi=doi, year=1988, venue="Biometrika",
+                     authors=[sources.Author(family=family)])
+
+
+def test_one_work_under_two_dois_is_listed_once():
+    a = _tib("10.2307/2336593", "Variance Stabilization and the Bootstrap", "Tibshirani")
+    b = _tib("10.1093/biomet/75.3.433", "Variance stabilization and the bootstrap", "TIBSHIRANI")
+    b.abstract = "A method for variance stabilization."
+    out = filters.dedupe([a, b])
+    assert len(out) == 1 and out[0].abstract
+
+
+def test_a_snowball_find_under_a_second_doi_is_not_added_again():
+    a = _tib("10.2307/2336593", "Variance Stabilization and the Bootstrap", "Tibshirani")
+    b = _tib("10.1093/biomet/75.3.433", "Variance stabilization and the bootstrap", "Tibshirani")
+    cfg = SimpleNamespace(exclude_publishers=[], date_from=None, date_to=None,
+                          include_preprints=False, include_news=False)
+    assert discover._merge_new([b], [a], cfg) == []
+
+
+def test_two_works_sharing_a_title_but_not_a_year_stay_apart():
+    a = _tib("10.1/a", "The Bootstrap", "Efron")
+    b = _tib("10.1/b", "The Bootstrap and Beyond", "Efron")
+    c = Candidate(title="Variance stabilization and the bootstrap", doi="10.1/c", year=1990,
+                  authors=[sources.Author(family="Tibshirani")])
+    d = _tib("10.1/d", "Variance stabilization and the bootstrap", "Tibshirani")
+    assert len(filters.dedupe([a, b, c, d])) == 4

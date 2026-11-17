@@ -272,4 +272,33 @@ def dedupe(candidates: list[Candidate]) -> list[Candidate]:
         if not keep.authors:
             keep.authors = drop.authors
         best[key] = keep
+    # One work, two DOIs: a publisher's record and a JSTOR mirror. DigiPros 1696 listed
+    # Tibshirani's "Variance stabilization and the bootstrap" (Biometrika 1988) twice, as
+    # 10.2307/2336593 and 10.1093/biomet/75.3.433. The same title, year and first author is
+    # the same work.
+    by_work: dict[tuple, Candidate] = {}
+    for key, c in list(best.items()):
+        w = work_key(c)
+        if not w:
+            continue
+        if w in by_work:
+            keep = by_work[w]
+            keep.abstract = keep.abstract or c.abstract
+            keep.oa_pdf_url = keep.oa_pdf_url or c.oa_pdf_url
+            keep.cited_by_count = max(keep.cited_by_count, c.cited_by_count)
+            seen_q = set(keep.found_by)
+            keep.found_by = list(keep.found_by) + [q for q in c.found_by if q not in seen_q]
+            del best[key]
+        else:
+            by_work[w] = c
     return list(best.values())
+
+
+def work_key(c: Candidate) -> tuple | None:
+    """Title, year and first author: names one work whatever DOI it came under. None when any
+    part is missing or the title is too short to tell works apart."""
+    t = c.title_key
+    if len(t.split()) < 3 or not c.year or not c.authors:
+        return None
+    a = (c.authors[0].family or c.authors[0].display or "").strip().lower()
+    return (t, str(c.year), a) if a else None

@@ -918,7 +918,7 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
     # propensity-score papers into the project collection (2026-11-16). Only papers that
     # earned a place on the list may be filed, counted as held, or listed.
     shortlist, collection_key, already, auto_added, own = _curate(
-        cfg, gc, ranked, log, use_zotero=use_zotero and gc.have_zotero)
+        cfg, gc, ranked, log, use_zotero=use_zotero and gc.have_zotero, methods=methods)
     if collection_key:
         cfg.zotero["collection_key"] = collection_key
         config.save_project(cfg, directory)
@@ -1108,7 +1108,8 @@ def _zotero_filter(cfg, gc, ranked: list[Candidate], own: set[str] | None = None
     return coll, kept, already, added
 
 
-def _curate(cfg, gc, ranked: list[Candidate], log, *, use_zotero: bool):
+def _curate(cfg, gc, ranked: list[Candidate], log, *, use_zotero: bool,
+            methods: bool = False):
     """The curated list, then the Zotero reconcile ON THAT LIST ONLY.
 
     Returns (shortlist, collection_key, already, auto_added, own): shortlist is what the
@@ -1121,11 +1122,16 @@ def _curate(cfg, gc, ranked: list[Candidate], log, *, use_zotero: bool):
     floor = float(cfg.ranking.get("min_score", default_floor))
     qualified = [c for c in ranked if c.relevance >= floor]
     max_arxiv_frac = float(cfg.ranking.get("max_arxiv_fraction", 0.25))
-    shortlist = _cap_arxiv(qualified, cfg.target_max, max_arxiv_frac)
+    # A methods gather lists every paper the judge passed: gather casts the net, and the cards
+    # and the FP gate judge fitness. A top-N cut ordered the passing papers by embedding fit,
+    # so the families whose words match their queries closely took the list: DigiPros 1696
+    # passed 289, 24 of them for M3, and the top 90 kept one M3 paper while M2 and M6 took 61.
+    target = len(qualified) if methods else cfg.target_max
+    shortlist = _cap_arxiv(qualified, target, max_arxiv_frac)
     arxiv_n = sum(1 for c in shortlist if filters.is_arxiv(c))
     log(f"Curated: {len(shortlist)} of {len(ranked)} "
         f"(method={rank_method}, floor={floor:g}, arxiv={arxiv_n}/{len(shortlist)}) "
-        f"— target {cfg.target_max}")
+        + ("— every paper that passed the judge" if methods else f"— target {cfg.target_max}"))
 
     own: set[str] = set()
     collection_key, already, auto_added = "", 0, 0
@@ -1186,10 +1192,14 @@ def _merge_new(extra: list[Candidate], existing: list[Candidate], cfg,
                books: bool = False) -> list[Candidate]:
     """Dedup snowball results against the existing set + each other, drop MDPI/out-of-date."""
     seen = {c.dedup_key for c in existing if c.dedup_key}
+    works = {w for w in map(filters.work_key, existing) if w}
     out: list[Candidate] = []
     for c in extra:
         k = c.dedup_key
         if not k or k in seen:
+            continue
+        w = filters.work_key(c)
+        if w and w in works:
             continue
         if filters.is_excluded(c, cfg.exclude_publishers):
             continue
@@ -1203,6 +1213,8 @@ def _merge_new(extra: list[Candidate], existing: list[Candidate], cfg,
         if not filters.has_min_metadata(c):
             continue
         seen.add(k)
+        if w:
+            works.add(w)
         out.append(c)
     return out
 
