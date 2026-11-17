@@ -910,6 +910,7 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
                           exclude_topics=cfg.exclude_topics, methods=methods)
     if methods and cfg.ranking.get("method", "embedding") == "llm":
         ranked = _canon_pass(cfg, gc, brain, ranked, log)
+        _family_pick(cfg, brain, ranked, log)
     _write_ranked_pool(paths, ranked)
 
     # Cut the shortlist FIRST, then reconcile only it against Zotero. Reconciling the whole
@@ -1173,6 +1174,84 @@ def _pin_collection(key: str) -> None:
 
 
 METHODS_LIST_PER_FAMILY = 5
+PICK_POOL = 40        # a family's passing papers that enter its pick round, in rank order
+PICK_GROUP = 8        # papers compared side by side in one heat
+PICK_PER_HEAT = 3     # each heat sends its best 3 to the final
+
+_PICK_SYS = (
+    "You are choosing the sources a METHODS section would cite for one procedure. A methods "
+    "section cites few sources, so only the most useful survive: the source that defines or "
+    "specifies the procedure, a head-to-head comparison or simulation study of it against its "
+    "alternatives, a demonstration of where it fails and the answer to that, or a careful "
+    "application that states its specification and why. A source that only uses the "
+    "procedure, surveys a neighbouring topic, or uses the same word for a different procedure "
+    "is not wanted. Compare the sources with one another and choose. Respond with ONLY a JSON "
+    "list of the chosen numbers, best first, e.g. [3, 1, 7].")
+
+
+def _pick_prompt(ask: str, papers: list[Candidate], k: int) -> str:
+    lines = [f"Procedure: {ask}", "", f"Choose the {k} most useful to cite, best first.", ""]
+    for i, c in enumerate(papers, 1):
+        lines.append(f"[{i}] {c.title} ({c.year or 'n.d.'}; {c.venue or c.item_type or ''})")
+        if c.abstract:
+            lines.append("    " + c.abstract[:500].replace("\n", " "))
+    return "\n".join(lines)
+
+
+def _parse_pick(reply: str, n: int) -> list[int]:
+    """The chosen numbers as 0-based indices, in order, de-duplicated, in range."""
+    m = re.search(r"\[[^\]]*\]", reply or "")
+    nums = re.findall(r"\d+", m.group(0) if m else (reply or ""))
+    out: list[int] = []
+    for t in nums:
+        i = int(t) - 1
+        if 0 <= i < n and i not in out:
+            out.append(i)
+    return out
+
+
+def _family_pick(cfg, brain, ranked: list[Candidate], log) -> None:
+    """Rank each methods family's passing papers against one another, not one at a time.
+
+    The judge scores each paper alone, and it gives nearly every passing paper the same 8
+    (DigiPros 1698: 274 of 287), so a family's order among them fell to embedding fit: M1's
+    top five held the hippocampus, time-series database indexing and FASTA, while Studer &
+    Ritschard's comparative review of dissimilarity measures ranked lower. Here the worker sees
+    a family's papers side by side, in heats of PICK_GROUP, and each heat's best go to a final
+    that orders the family's top places. Sets .pick (1 = first); the list follows it."""
+    asks = list(getattr(cfg, "gather_topics", None) or [])
+    floor = float(cfg.ranking.get("min_score", 6.0))
+    k = METHODS_LIST_PER_FAMILY
+    pools = {a: [c for c in ranked if c.best_query == a and c.relevance >= floor][:PICK_POOL]
+             for a in asks}
+    pools = {a: p for a, p in pools.items() if len(p) > k}
+    if not pools:
+        return
+    heats = [(a, p[i:i + PICK_GROUP]) for a, p in pools.items()
+             for i in range(0, len(p), PICK_GROUP)]
+    log(f"Family pick: {len(pools)} famil(ies), {len(heats)} heat(s) of up to {PICK_GROUP}...")
+    replies = brain.worker_map(
+        [(_PICK_SYS, _pick_prompt(a, h, min(PICK_PER_HEAT, len(h)))) for a, h in heats],
+        num_ctx=6144, desc="heats")
+    finalists: dict[str, list[Candidate]] = {a: [] for a in pools}
+    for (a, h), r in zip(heats, replies):
+        chosen = _parse_pick(r, len(h))[:PICK_PER_HEAT] or list(range(min(PICK_PER_HEAT, len(h))))
+        finalists[a] += [h[i] for i in chosen]
+    finals = [(a, f) for a, f in finalists.items()]
+    replies = brain.worker_map(
+        [(_PICK_SYS, _pick_prompt(a, f, min(k, len(f)))) for a, f in finals],
+        num_ctx=8192, desc="finals")
+    for (a, f), r in zip(finals, replies):
+        chosen = _parse_pick(r, len(f))[:k]
+        if not chosen:
+            log(f"  [warn] the final for '{a[:50]}' came back unreadable; rank order kept.")
+            continue
+        for n, i in enumerate(chosen, 1):
+            f[i].pick = n
+        log(f"  {a[:50]}: " + " | ".join(f"{f[i].first_author_last} {f[i].year or ''}"
+                                          for i in chosen))
+
+
 
 
 def _methods_list(qualified: list[Candidate], asks: list[str], per_family: int,
@@ -1184,7 +1263,11 @@ def _methods_list(qualified: list[Candidate], asks: list[str], per_family: int,
     max_arxiv = total if max_arxiv_frac >= 1.0 else max(1, round(total * max_arxiv_frac))
     taken: dict[str, int] = {a: 0 for a in asks}
     picked, arxiv_n, rest = [], 0, []
-    for c in qualified:
+    # A family's pick round orders its places: the papers it chose, in its order, then the rest
+    # in rank order. Without a pick (another brain, or a family the round could not read) the
+    # rank order stands.
+    pos = {id(c): i for i, c in enumerate(qualified)}
+    for c in sorted(qualified, key=lambda c: (c.pick == 0, c.pick, pos[id(c)])):
         if filters.is_arxiv(c) and arxiv_n >= max_arxiv:
             continue
         a = c.best_query
@@ -1202,8 +1285,7 @@ def _methods_list(qualified: list[Candidate], asks: list[str], per_family: int,
                 continue
             arxiv_n += 1
         picked.append(c)
-    order = {id(c): i for i, c in enumerate(qualified)}
-    return sorted(picked, key=lambda c: order[id(c)])
+    return sorted(picked, key=lambda c: (c.pick == 0, c.pick, pos[id(c)]))
 
 
 def _cap_arxiv(ranked: list[Candidate], target: int, max_fraction: float) -> list[Candidate]:

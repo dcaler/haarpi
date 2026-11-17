@@ -66,6 +66,8 @@ class Candidate:
     # The embedding pre-sort score, kept after the LLM judge overwrites .relevance: a methods
     # list breaks the judge's ties on it, and the saved ranked pool shows where a paper stood.
     presort: float = 0.0
+    # A methods family's pick round: 1 = the paper its family would cite first, 0 = not picked.
+    pick: int = 0
     # Set during report ingest:
     pdf_path: str = ""
     fulltext: str = ""

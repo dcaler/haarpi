@@ -241,3 +241,70 @@ def test_two_works_sharing_a_title_but_not_a_year_stay_apart():
                   authors=[sources.Author(family="Tibshirani")])
     d = _tib("10.1/d", "Variance stabilization and the bootstrap", "Tibshirani")
     assert len(filters.dedupe([a, b, c, d])) == 4
+
+
+# ── the family pick round (2026-11-17) ───────────────────────────────────────
+
+class _Picker(_Flat):
+    """Prefers any paper whose title says 'comparison', in every heat and in the final."""
+
+    def __init__(self):
+        self.prompts = []
+
+    def worker_map(self, jobs, **kw):
+        out = []
+        for _, p in jobs:
+            self.prompts.append(p)
+            rows = [l for l in p.splitlines() if l.startswith("[")]
+            good = [i + 1 for i, l in enumerate(rows) if "comparison" in l]
+            rest = [i + 1 for i, l in enumerate(rows) if "comparison" not in l]
+            out.append(json.dumps(good + rest))
+        return out
+
+
+def _famcfg():
+    return SimpleNamespace(ranking={"method": "llm"}, gather_topics=["M1"], target_max=90)
+
+
+def test_the_pick_round_puts_a_familys_most_citable_papers_first():
+    # 1698: M1's top five by fit held the hippocampus and FASTA; the comparative review ranked lower.
+    ranked = _scored(20, "M1")
+    ranked[17].title = "A comparison of sequence dissimilarity measures"
+    ranked[11].title = "Optimal matching: a comparison of costs"
+    brain = _Picker()
+    discover._family_pick(_famcfg(), brain, ranked, lambda m: None)
+    short = discover._methods_list(ranked, ["M1"], 5, 0.25)
+    assert {short[0].title, short[1].title} == {ranked[17].title, ranked[11].title}
+    assert len(short) == 5
+    assert len(brain.prompts) == 3 + 1          # 20 papers: heats of 8, 8, 4, then a final
+
+
+def test_an_unreadable_final_keeps_the_rank_order():
+    class _Mute(_Flat):
+        def worker_map(self, jobs, **kw):
+            return ["no idea"] * len(jobs)
+    ranked = _scored(12, "M1")
+    logs = []
+    discover._family_pick(_famcfg(), _Mute(), ranked, logs.append)
+    assert all(c.pick == 0 for c in ranked)
+    assert discover._methods_list(ranked, ["M1"], 5, 0.25) == ranked[:5]
+    assert any("unreadable" in m for m in logs)
+
+
+def test_a_family_with_no_more_papers_than_places_skips_the_round():
+    brain = _Picker()
+    discover._family_pick(_famcfg(), brain, _scored(5, "M1"), lambda m: None)
+    assert brain.prompts == []
+
+
+def test_only_papers_that_passed_the_judge_enter_the_round():
+    ranked = _scored(6, "M1") + _scored(6, "M1", rel=2.0)
+    brain = _Picker()
+    discover._family_pick(_famcfg(), brain, ranked, lambda m: None)
+    assert all("M1 paper" in p for p in brain.prompts)
+    assert sum(p.count("\n[") for p in brain.prompts[:1]) == 6
+
+
+def test_parse_pick_reads_a_json_list_and_ignores_junk():
+    assert discover._parse_pick("Here: [3, 1, 3, 9]", 4) == [2, 0]
+    assert discover._parse_pick("2 then 1", 4) == [1, 0]
