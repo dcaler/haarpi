@@ -85,3 +85,74 @@ def test_the_ranked_pool_is_saved_in_rank_order(tmp_path):
     rows = json.loads((tmp_path / "ranked_pool.json").read_text())
     assert [r["title"] for r in rows] == ["first", "second"]
     assert rows[0]["rank"] == 1 and rows[0]["relevance"] == 8.0 and not rows[0]["has_abstract"]
+
+
+# ── books and the canon pass (2026-11-17) ────────────────────────────────────
+
+from rabbithole import filters
+
+
+def test_a_methods_gather_admits_whole_books():
+    book = Candidate(title="Bootstrap Methods and their Application", item_type="book")
+    assert not filters.item_type_allowed(book, False, False)
+    assert filters.item_type_allowed(book, False, False, include_books=True)
+
+
+def test_a_book_review_stays_out_even_with_books_on():
+    rev = Candidate(title="Book review: Bootstrap Methods and their Application",
+                    item_type="journal-article")
+    assert not filters.item_type_allowed(rev, False, False, include_books=True)
+
+
+class _Judge(_Flat):
+    def worker_map(self, jobs, **kw):
+        return ["9" if "Stationary Observations" in p else "1" for _, p in jobs]
+
+
+def _cfg():
+    return SimpleNamespace(
+        gather_topics=["block bootstrap"], ranking={"method": "llm"}, target_max=10,
+        topic="t", focus="f", domain_anchor="", exclude_topics="", exclude_publishers=[],
+        date_from=None, date_to=None, include_preprints=False, include_news=False)
+
+
+def _passing(i):
+    c = Candidate(title=f"Block paper {i}", doi=f"10.1/p{i}", best_query="block bootstrap",
+                  authors=[sources.Author(family="X")], venue="V")
+    c.relevance, c.presort = 8.0, 0.9
+    return c
+
+
+def test_the_canon_pass_adds_what_a_familys_relevant_papers_cite(monkeypatch):
+    head = [_passing(i) for i in range(5)]
+    refs = {f"10.1/p{i}": ["W1", "W2"] if i < 4 else ["W2"] for i in range(5)}
+    refs["10.1/p0"].append("W3")          # cited once: not canon
+    monkeypatch.setattr(sources, "openalex_references", lambda dois, email: refs)
+    kunsch = Candidate(title="The Jackknife and the Bootstrap for General Stationary Observations",
+                       doi="10.1/k", year=1989, authors=[sources.Author(family="Künsch")],
+                       venue="Annals", item_type="article")
+    noise = Candidate(title="Unrelated", doi="10.1/n", authors=[sources.Author(family="Y")],
+                      venue="V", item_type="article")
+    asked = []
+    monkeypatch.setattr(sources, "openalex_works",
+                        lambda ids, email: asked.extend(ids) or {"W1": kunsch, "W2": noise})
+    gc = SimpleNamespace(contact_email="")
+    monkeypatch.setattr(sources, "fill_abstracts", lambda *a, **k: 0)
+    out = discover._canon_pass(_cfg(), gc, _Judge(), head, lambda m: None)
+    assert sorted(asked) == ["W1", "W2"]
+    assert out[0] is kunsch and kunsch.found_by[0].startswith("canon:")
+    assert kunsch.best_query == "block bootstrap"
+    assert noise in out and noise.relevance < 6
+
+
+def test_a_canon_paper_wins_a_tie_with_a_merely_similar_one(monkeypatch):
+    head = [_passing(i) for i in range(3)]
+    monkeypatch.setattr(sources, "openalex_references",
+                        lambda dois, email: {c.doi: ["W1"] for c in head})
+    canon = Candidate(title="Old classic", doi="10.1/c", authors=[sources.Author(family="Z")],
+                      venue="V", item_type="article")
+    monkeypatch.setattr(sources, "openalex_works", lambda ids, email: {"W1": canon})
+    monkeypatch.setattr(sources, "fill_abstracts", lambda *a, **k: 0)
+    out = discover._canon_pass(_cfg(), SimpleNamespace(contact_email=""), _Flat(), head,
+                               lambda m: None)
+    assert out[0] is canon

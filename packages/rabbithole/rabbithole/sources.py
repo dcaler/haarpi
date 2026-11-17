@@ -338,6 +338,58 @@ def fill_abstracts(cands: list[Candidate], email: str, s2_api_key: str = "") -> 
     return n
 
 
+def openalex_references(dois: list[str], email: str) -> dict[str, list[str]]:
+    """Each DOI's full reference list, as OpenAlex work ids (W...), 50 DOIs to a request."""
+    out: dict[str, list[str]] = {}
+    dois = list(dict.fromkeys(d for d in (norm_doi(x) for x in dois) if d))
+    try:
+        with _client(email) as cl:
+            for i in range(0, len(dois), 50):
+                params = {"filter": "doi:" + "|".join(dois[i:i + 50]), "per-page": 50,
+                          "select": "doi,referenced_works"}
+                if email:
+                    params["mailto"] = email
+                try:
+                    r = cl.get("https://api.openalex.org/works", params=params)
+                except httpx.HTTPError:
+                    continue
+                if r.status_code != 200:
+                    continue
+                for w in r.json().get("results", []) or []:
+                    out[norm_doi(w.get("doi") or "")] = [
+                        u.rsplit("/", 1)[-1] for u in (w.get("referenced_works") or [])]
+    except OpenAlexBudgetSpent:
+        raise
+    except Exception as e:  # noqa: BLE001
+        _warn(f"reference lookup failed part-way: {e}")
+    return out
+
+
+def openalex_works(ids: list[str], email: str) -> dict[str, Candidate]:
+    """Full records for OpenAlex work ids, keyed by id."""
+    out: dict[str, Candidate] = {}
+    ids = list(dict.fromkeys(ids))
+    try:
+        with _client(email) as cl:
+            for i in range(0, len(ids), 50):
+                params = {"filter": "openalex_id:" + "|".join(ids[i:i + 50]), "per-page": 50}
+                if email:
+                    params["mailto"] = email
+                try:
+                    r = cl.get("https://api.openalex.org/works", params=params)
+                except httpx.HTTPError:
+                    continue
+                if r.status_code != 200:
+                    continue
+                for w in r.json().get("results", []) or []:
+                    out[(w.get("id") or "").rsplit("/", 1)[-1]] = _openalex_work_to_candidate(w)
+    except OpenAlexBudgetSpent:
+        raise
+    except Exception as e:  # noqa: BLE001
+        _warn(f"work lookup failed part-way: {e}")
+    return out
+
+
 def resolve_by_doi(doi: str, email: str) -> Candidate | None:
     """Full metadata for a known DOI, via OpenAlex (Crossref fallback)."""
     doi = norm_doi(doi)

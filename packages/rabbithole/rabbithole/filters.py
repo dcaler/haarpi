@@ -172,7 +172,8 @@ def is_review(c: Candidate) -> bool:
     return bool(is_systematic_review(c) or _REVIEW_TITLE_RE.search(c.title or ""))
 
 
-def item_type_allowed(c: Candidate, include_preprints: bool, include_news: bool) -> bool:
+def item_type_allowed(c: Candidate, include_preprints: bool, include_news: bool,
+                      include_books: bool = False) -> bool:
     """Gate on item type per the project's source-type policy.
 
     GATHER ONLY. This judges what rabbitHole PROPOSES off the open web — `discover`'s
@@ -180,7 +181,10 @@ def item_type_allowed(c: Candidate, include_preprints: bool, include_news: bool)
     when reading the Zotero collection or the pdfs/ folder: an item there was put there
     by a person, and that is a decision, not a candidate. See `corpus.py`.
 
-    Junk types, whole books and reviews OF books are always dropped. Preprints/news are
+    Junk types and reviews OF books are always dropped. Whole books are dropped too, except
+    in a methods review (``include_books``): a procedure's standard reference is often a
+    book (Davison & Hinkley for bootstrap intervals, Lahiri for dependent data), and the
+    DigiPros methods gathers of 2026-11-16 lost every one of them. Preprints/news are
     admitted only when the project opted in (the wizard's 4-way question). Everything
     else (journal-article, book-chapter, report/working-paper) is kept.
 
@@ -188,7 +192,9 @@ def item_type_allowed(c: Candidate, include_preprints: bool, include_news: bool)
     and URL, and `is_book_review` reads the title's imprint.
     """
     t = (c.item_type or "").lower()
-    if t in JUNK_ITEM_TYPES or t in BOOK_ITEM_TYPES:
+    if t in JUNK_ITEM_TYPES:
+        return False
+    if t in BOOK_ITEM_TYPES and not include_books:
         return False
     if is_book_review(c):
         return False

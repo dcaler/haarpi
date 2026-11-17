@@ -342,7 +342,9 @@ def _per_topic_yield(cfg, query_origin: dict[str, str], candidates: list[Candida
     out: dict[str, dict[str, int]] = {}
     for t in topics:
         qs = {q for q, owner in query_origin.items() if owner == t}
-        found = [c for c in candidates if qs & set(c.found_by or ())]
+        canon = f"canon: {t[:60]}"     # what a methods family's canon pass added for it
+        found = [c for c in candidates
+                 if qs & set(c.found_by or ()) or canon in (c.found_by or ())]
         out[t] = {"found": len(found),
                   "curated": sum(1 for c in found if c.dedup_key in short_keys)}
     log("Yield per reviewer ask:")
@@ -761,7 +763,8 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
             dropped_bookrev += 1
             log(f"  [book review] {c.title[:90]}")
             continue
-        if not filters.item_type_allowed(c, cfg.include_preprints, cfg.include_news):
+        if not filters.item_type_allowed(c, cfg.include_preprints, cfg.include_news,
+                                         include_books=methods):
             dropped_type += 1
             continue
         if not filters.is_english(c):
@@ -813,7 +816,7 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
                 other_seed_dois, gc.contact_email, max_seeds=10, per_seed=15, critique=methods)
         if methods:
             raw_snow += _critique_hop(raw_snow, gc, log)
-        snowball_extra = _merge_new(raw_snow, kept, cfg)
+        snowball_extra = _merge_new(raw_snow, kept, cfg, books=methods)
         if snowball_extra:
             snowballed = len(snowball_extra)
             log(f"Snowball: +{snowballed} via OpenAlex citation trails")
@@ -847,7 +850,7 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
                 vraw += sources.search_openalex(
                     q, max(6, per_query // 2), gc.contact_email,
                     cfg.date_from, cfg.date_to, extra_filter="type:review")
-            vextra = _merge_new(vraw, kept, cfg)
+            vextra = _merge_new(vraw, kept, cfg, books=methods)
             if vextra:
                 vocab_added = len(vextra)
                 kept += vextra
@@ -868,6 +871,8 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
                           gather_topics=list(getattr(cfg, "gather_topics", None) or []),
                           domain_anchor=cfg.domain_anchor,
                           exclude_topics=cfg.exclude_topics, methods=methods)
+    if methods and cfg.ranking.get("method", "embedding") == "llm":
+        ranked = _canon_pass(cfg, gc, brain, ranked, log)
     _write_ranked_pool(paths, ranked)
 
     # Cut the shortlist FIRST, then reconcile only it against Zotero. Reconciling the whole
@@ -889,7 +894,7 @@ def run(directory: str = ".", use_zotero: bool = True) -> int:
               "(can't tell which you already have). "
               "Add a Zotero key to ~/.config/rabbithole/config.toml to enable.")
 
-    topic_yield = _per_topic_yield(cfg, query_origin, kept, shortlist, log)
+    topic_yield = _per_topic_yield(cfg, query_origin, ranked, shortlist, log)
 
     # Resolve a direct OA PDF link for the final list only — a convenience, NOT a
     # selection criterion. Paywalled papers stay on the list; the DOI is the fetch
@@ -1140,7 +1145,8 @@ def _cap_arxiv(ranked: list[Candidate], target: int, max_fraction: float) -> lis
     return result
 
 
-def _merge_new(extra: list[Candidate], existing: list[Candidate], cfg) -> list[Candidate]:
+def _merge_new(extra: list[Candidate], existing: list[Candidate], cfg,
+               books: bool = False) -> list[Candidate]:
     """Dedup snowball results against the existing set + each other, drop MDPI/out-of-date."""
     seen = {c.dedup_key for c in existing if c.dedup_key}
     out: list[Candidate] = []
@@ -1152,7 +1158,8 @@ def _merge_new(extra: list[Candidate], existing: list[Candidate], cfg) -> list[C
             continue
         if not filters.within_dates(c, cfg.date_from, cfg.date_to):
             continue
-        if not filters.item_type_allowed(c, cfg.include_preprints, cfg.include_news):
+        if not filters.item_type_allowed(c, cfg.include_preprints, cfg.include_news,
+                                         include_books=books):
             continue
         if not filters.is_english(c):
             continue
@@ -1170,6 +1177,74 @@ def _authors_str(c: Candidate) -> str:
     if len(names) > 6:
         names = names[:6] + ["et al."]
     return ", ".join(names)
+
+
+# A procedure's canon is what the papers that carry it out all cite. Künsch 1989, Carlstein
+# 1986, Efron 1987 and Harville 1977 are old, heavily cited, and titled in words no procedure
+# query uses, so the 2026-11-16 DigiPros methods gathers never found 28 of the bench key's
+# articles. The papers that passed the judge cite them, though. A work cited by this share
+# of a family's passing papers (and by at least CANON_MIN_CITERS of them) is fetched,
+# judged, and added; at most CANON_PER_FAMILY a family.
+CANON_SHARE = 0.2
+CANON_MIN_CITERS = 3
+CANON_PER_FAMILY = 12
+
+
+def _canon_pass(cfg, gc, brain, ranked: list[Candidate], log) -> list[Candidate]:
+    """Add each methods family's canon: the works its judged-relevant papers cite in common.
+
+    Runs after the judge, so a family's canon is read from the papers that passed it, not from
+    whatever a query happened to return. The added works are judged like everything else; a
+    canon work that passes wins a tie with a merely similar one, since being cited by a fifth of
+    a family's relevant papers is better evidence than an embedding cosine.
+    """
+    import collections
+    import math
+
+    asks = [t for t in (getattr(cfg, "gather_topics", None) or []) if str(t).strip()]
+    if not asks:
+        return ranked
+    n_head = min(cfg.ranking.get("rerank_top_n", 0)
+                 or ranking._default_head(cfg.target_max, asks, True), len(ranked))
+    floor = float(cfg.ranking.get("min_score", 6.0))
+    head = ranked[:n_head]
+    passed = {a: [c for c in head if c.best_query == a and c.relevance >= floor and c.doi]
+              for a in asks}
+    refs = sources.openalex_references([c.doi for a in asks for c in passed[a]],
+                                       gc.contact_email)
+    want: dict[str, str] = {}
+    for a in asks:
+        tally = collections.Counter(w for c in passed[a] for w in set(refs.get(norm_doi(c.doi), [])))
+        need = max(CANON_MIN_CITERS, math.ceil(CANON_SHARE * len(passed[a])))
+        for w, k in tally.most_common():
+            if k < need or sum(1 for f in want.values() if f == a) >= CANON_PER_FAMILY:
+                break
+            want.setdefault(w, a)
+    if not want:
+        log("Canon pass: no work is cited by enough of any family's relevant papers.")
+        return ranked
+    works = sources.openalex_works(list(want), gc.contact_email)
+    fam = {}
+    for w, c in works.items():
+        c.found_by = [f"canon: {want[w][:60]}"]
+        fam[id(c)] = want[w]
+    new = _merge_new(list(works.values()), ranked, cfg, books=True)
+    log(f"Canon pass: {len(want)} work(s) cited by a family's relevant papers, "
+        f"{len(new)} not yet in the pool")
+    if not new:
+        return ranked
+    sources.fill_abstracts(new, gc.contact_email, getattr(gc, "s2_api_key", ""))
+    new = ranking.rank(new, cfg.topic, cfg.focus, brain, method="llm",
+                       rerank_top_n=len(new), target=cfg.target_max, gather_topics=asks,
+                       domain_anchor=cfg.domain_anchor, exclude_topics=cfg.exclude_topics,
+                       methods=True)
+    for c in new:
+        c.best_query = fam.get(id(c), c.best_query)
+        log(f"  canon {c.relevance:g}  {c.year or '?'}  {c.title[:80]}")
+    canon = {id(c) for c in new}
+    merged = head + new
+    merged.sort(key=lambda c: (c.relevance, id(c) in canon, c.presort), reverse=True)
+    return merged + ranked[n_head:]
 
 
 def _write_ranked_pool(paths, ranked: list[Candidate]) -> None:
