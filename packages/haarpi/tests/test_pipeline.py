@@ -141,7 +141,7 @@ def test_init_writes_manifest_scaffold_and_opening_chain(proj, servers):
     # its gate and the `next` behind it once the corpus is built
     assert titles == ["rabbithole topics 1", "rabbithole topics-review 1",
                       "rabbithole topics-apply 1", "rabbithole gather 1", "rabbithole collect 1",
-                      "rabbithole audit 1", "rabbithole build 1", "rabbithole cards-plan 1"]
+                      "rabbithole ledger 1", "rabbithole audit 1", "rabbithole build 1", "rabbithole cards-plan 1"]
     cfg = yaml.safe_load((proj / "litReview" / "litrev.yaml").read_text())
     assert cfg["report_format"] == "facts" and cfg["questions"] == []
     # chained, umbrella-form commands, human steps command-less
@@ -149,7 +149,7 @@ def test_init_writes_manifest_scaffold_and_opening_chain(proj, servers):
     assert tr.tasks[0]["command"] == "haarpi rabbithole topics"
     assert "command" not in tr.tasks[1]                            # the person reviews the page
     assert tr.tasks[2]["command"] == "haarpi rabbithole topics --apply"
-    assert tr.tasks[7]["command"] == "haarpi ground"
+    assert tr.tasks[8]["command"] == "haarpi ground"
 
 
 def test_init_does_not_publish_runnable_work_before_the_project_exists(
@@ -324,7 +324,7 @@ def test_dirty_markup_classifies_queues_and_loop_guards(proj, servers):
     new = [t["title"] for t in tr.tasks[before:]]
     # gap_fill chain, cycle 2: new sources are audited then EMBEDDED (`build`) before revise,
     # which loads a cached corpus and no longer embeds.
-    assert new == ["rabbithole gather 2", "rabbithole collect 2", "rabbithole audit 2",
+    assert new == ["rabbithole gather 2", "rabbithole collect 2", "rabbithole ledger 2", "rabbithole audit 2",
                    "rabbithole build 2", "rabbithole revise 2", "rabbithole mindmap 2",
                    "rabbithole comment 2", "rabbithole next 2"]
     entry = [e for e in project.list_plans(proj) if e.get("type") == "plan"][-1]
@@ -399,7 +399,8 @@ def test_paper_markup_escalates_upstream_literature(proj, servers):
     steps = [t["title"].rsplit(" ", 1)[0] for t in tr.tasks[before:]]
     # cross-stage chain: new sources are carded and grounded, and the claims gate (queued by
     # `haarpi ground`) decides what comes back to the paper
-    assert steps == ["rabbithole gather", "rabbithole collect", "rabbithole audit",
+    assert steps == ["rabbithole gather", "rabbithole collect", "rabbithole ledger",
+                     "rabbithole audit",
                      "rabbithole build", "rabbithole cards-plan"]
     assert tr.tasks[-1]["command"] == "haarpi ground"
     assert tr.tasks[before]["command"].startswith("haarpi rabbithole")
@@ -646,7 +647,7 @@ def test_run_queue_registers_and_queues_for_late_trundlr(tmp_path, servers):
     assert titles[0].startswith("rabbithole topics")
     assert planner.run_queue(root) == 0                         # idempotent: nothing doubled
     assert len([t for t in tr.tasks
-                if t.get("project_id") == m.trundlr_project_id]) == 8
+                if t.get("project_id") == m.trundlr_project_id]) == 9
 
 
 def test_a_clean_scope_mints_and_queues_the_methods_search(proj, servers):
@@ -664,10 +665,10 @@ def test_a_clean_scope_mints_and_queues_the_methods_search(proj, servers):
     assert planner.run_next(proj) == 0
     new = tr.tasks[before:]
     assert [t.get("command") for t in new] == [
-        "haarpi rabbithole gather methods", "haarpi rabbithole collect methods",
+        "haarpi rabbithole gather methods", None, "haarpi rabbithole collect methods",
         "haarpi rabbithole build methods",
         "haarpi rabbithole report methods", None, "haarpi next"]
-    assert sorted(new[4]["resource_ids"]) == [1]                    # you review the methods review
+    assert sorted(new[5]["resource_ids"]) == [1]                    # you review the methods review
     # and the gather has a config to read, seeded from the scope brief
     from rabbithole import config as rh
     mcfg = rh.load_project(proj / rh.REVIEW_KINDS["methods"].dir)

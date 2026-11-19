@@ -130,7 +130,7 @@ def test_missing_ideas_are_searched_for_before_any_release(proj):
     m = project.load_manifest(root)
     assert project.latest_release(root, m, "litreview") is None
     steps = [t["title"].split()[1] for t in FakeClient.tasks]
-    assert steps == ["gather", "collect", "audit", "build", "cards-plan"]   # it queues the rest
+    assert steps == ["gather", "collect", "ledger", "audit", "build", "cards-plan"]   # it queues the rest
     assert FakeClient.tasks[-1]["command"] == "haarpi ground"
     from rabbithole import config as rhconfig
     pc = rhconfig.load_project(str(m.stage_dir(root, "litreview")))

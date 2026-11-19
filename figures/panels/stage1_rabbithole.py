@@ -32,6 +32,8 @@ OMITS = {           # deliberately not drawn, and why
  "graft": "vestigial: only cli.py reaches graft.run(); its drafting functions live "
           "inside revise (revise.py imports draft_sections/choose_position), and "
           "`haarpi next` never selects it",
+ "ledger": "bookkeeping, not a stage of the work: the runner codes what collect filed into the corpus "
+            "ledger, inside the collect box's sitting as the reader sees it",
  "report": _METHODS, "revise": _METHODS, "mindmap": _METHODS, "comment": _METHODS,
 }
 

@@ -11,7 +11,8 @@ STAGE = "design"
 COVERS = {"design_session": "session", "design_bind": "bind",
           "methods_gather": "mgather", "methods_collect": "mcollect",
           "methods_build": "mbuild", "methods_report": "mreport", "comment": "comm"}
-OMITS = {}
+OMITS = {"methods_ledger": "bookkeeping, not a stage of the work: the runner codes what collect filed into the corpus "
+            "ledger, inside the collect box's sitting as the reader sees it"}
 
 ROWS = [
  ("hdr",      None,       None),

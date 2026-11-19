@@ -106,9 +106,8 @@ def test_the_sessions_carry_their_commands():
 def test_the_genuinely_human_steps_keep_no_command():
     """The comment gates are the person's OWN work — there is nothing to run.
 
-    `collect` used to be in this list and no longer is: the downloading and filing is still
-    the human's, but coding what they added into the corpus ledger is not, so the step now
-    carries `haarpi rabbithole collect` and books both resources.
+    `collect` is one of them again: it is the fetching and filing alone, and the verb that
+    codes what was filed into the corpus ledger runs behind it as its own runner step.
     """
     for stage, name in (("litreview", "comment"), ("paper", "comment"),
                         ("experiments", "comment"), ("deck", "comment")):
@@ -116,12 +115,16 @@ def test_the_genuinely_human_steps_keep_no_command():
         assert s.command is None and not s.attended and s.resources == ("human",)
 
 
-def test_collect_carries_the_ledger_verb():
-    s = planner.STAGE_STEPS["litreview"]["collect"]
-    assert s.command == "haarpi rabbithole collect" and s.attended
-    # Attended but no Claude session: the person files the PDFs and runs the verb alone.
-    assert s.resources == ("human",)
-    assert planner.STAGE_STEPS["design"]["methods_collect"].resources == ("human",)
+def test_collect_is_the_humans_and_the_ledger_verb_is_the_runners():
+    """Fetching and filing is the person's; coding it into the ledger runs on the CPU behind
+    it. As one attended step the verb went unrun (DigiPros 1677, 2026-11-18)."""
+    for stage, c, l, cmd in (("litreview", "collect", "ledger", "haarpi rabbithole collect"),
+                             ("design", "methods_collect", "methods_ledger",
+                              "haarpi rabbithole collect methods")):
+        s = planner.STAGE_STEPS[stage][c]
+        assert s.command is None and s.resources == ("human",)
+        v = planner.STAGE_STEPS[stage][l]
+        assert v.command == cmd and v.resources == ("cpu",)
     assert planner.STAGE_STEPS["design"]["design_bind"].resources == ("human", "claude")
 
 
@@ -227,3 +230,16 @@ def test_every_command_the_planner_queues_is_a_real_verb():
         except Exception:                     # noqa: BLE001 — a verb that runs rather than
             pass                              # printing help is present, which is the question
     assert not missing, "\n".join(missing)
+
+
+def test_every_collect_is_followed_by_its_ledger_step():
+    """Whatever chain asks for a collect — a ladder, a rework tier, a cross-stage escalation —
+    the runner codes it into the ledger before anything reads the corpus."""
+    assert planner.with_ledger(["gather", "collect", "audit"]) == \
+        ["gather", "collect", "ledger", "audit"]
+    assert planner.with_ledger(["litreview:gather", "litreview:collect", "litreview:audit"]) == \
+        ["litreview:gather", "litreview:collect", "litreview:ledger", "litreview:audit"]
+    assert planner.with_ledger(["methods_gather", "methods_collect", "methods_build"]) == \
+        ["methods_gather", "methods_collect", "methods_ledger", "methods_build"]
+    assert planner.with_ledger(["collect", "ledger", "build"]) == ["collect", "ledger", "build"]
+    assert planner.with_ledger(["build", "revise"]) == ["build", "revise"]

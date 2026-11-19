@@ -95,13 +95,20 @@ STAGE_STEPS: dict[str, dict[str, Step]] = {
                         "Search, rank and curate candidate sources into the collect-list. "
                         "The HUMAN adds them to Zotero at `collect`; gather puts nothing "
                         "there itself.", resource="gpu"),
-        # Attended: the downloading and filing is the human's, and `collect` has a verb that
-        # codes what they added into the corpus ledger and reports which items still lack a
-        # PDF. Both halves are the person's, in one sitting, so it books the human alone.
-        "collect": Step("haarpi rabbithole collect", 0.25,
-                        "Download the new PDFs and add them to the Zotero collection, then "
-                        "code them into the corpus ledger (role + what still needs a PDF).",
-                        resource="human", attended=True, session=False),
+        # The fetching and filing is the human's; coding what they filed into the corpus ledger
+        # is the runner's (`ledger`, queued right behind it by queue_chain). They were one
+        # attended step whose command the person had to notice and run, and nobody did:
+        # DigiPros' methods collect 1677 was marked done with the verb never run, so the papers
+        # fetched for it had no ledger row, a methods build takes only rows marked `methods`,
+        # and report 1702 was written without them (2026-11-18).
+        "collect": Step(None, 0.25,
+                        "Download the new PDFs and add them to the Zotero collection, then mark "
+                        "this done. The `ledger` step after it codes them into the corpus "
+                        "ledger.", resource="human"),
+        "ledger":  Step("haarpi rabbithole collect", 0.05,
+                        "Code what collect added into the corpus ledger (an item with no row "
+                        "takes this review's purpose) and list the items still without a PDF.",
+                        resource="cpu"),
         "audit":   Step("haarpi rabbithole audit", 0.5,
                         "Word-sense filter: quarantine lexical false-friends (shared word, no "
                         "conceptual transfer) from the finalised corpus (reversible).", resource="gpu"),
@@ -251,10 +258,14 @@ STAGE_STEPS: dict[str, dict[str, Step]] = {
                                "Search the methodological families METHODS_SCOPE.md named — "
                                "anchored on them, with this project's own subject matter "
                                "excluded.", resource="gpu"),
-        "methods_collect": Step("haarpi rabbithole collect methods", 0.25,
-                                "Add the real sources to Zotero with their PDFs, then code "
-                                "them into the corpus ledger with purpose `methods`.",
-                                resource="human", attended=True, session=False),
+        "methods_collect": Step(None, 0.25,
+                                "Add the real sources to Zotero with their PDFs, then mark this "
+                                "done. The `methods_ledger` step after it codes them into the "
+                                "corpus ledger with purpose `methods`.", resource="human"),
+        "methods_ledger": Step("haarpi rabbithole collect methods", 0.05,
+                               "Code what collect added into the corpus ledger with purpose "
+                               "`methods`, and list the items still without a PDF.",
+                               resource="cpu"),
         "methods_build": Step("haarpi rabbithole build methods", 1.0,
                               "Embed the methods corpus — only the ledger rows whose purpose "
                               "is `methods`.", resource="gpu"),
@@ -568,7 +579,7 @@ def _queue_next_rung(root: Path, m, client, tr_cfg: dict, deliverable: str,
                              description=f"{deliverable} gate passed: {dst.name}.",
                              venue=venue)
         return (f"; queued cycle {queued['cycle']} "
-                f"({' -> '.join(steps)} -> next)"
+                f"({' -> '.join(with_ledger(steps))} -> next)"
                 + (f" for {venue}" if venue else ""))
 
     records = _selected_venue_configs(root)
@@ -955,6 +966,25 @@ def _scoped(command: str | None, stage: str) -> str | None:
     return f"{command} {kind}"
 
 
+# The step that codes a collect into the corpus ledger, keyed by the collect it follows.
+_COLLECT_LEDGER = {"collect": "ledger", "methods_collect": "methods_ledger"}
+
+
+def with_ledger(steps: list[str]) -> list[str]:
+    """The chain as queued: every collect followed by the runner coding it into the ledger,
+    whichever ladder or rework route asked for the collect, so no chain reaches a build
+    without it. A chain that already names the ledger step is left as it is."""
+    out: list[str] = []
+    names = {s.rpartition(":")[2] for s in steps}
+    for name in steps:
+        out.append(name)
+        st, colon, sname = name.rpartition(":")
+        follow = _COLLECT_LEDGER.get(sname)
+        if follow and follow not in names:
+            out.append(f"{st}{colon}{follow}")
+    return out
+
+
 def _batched(client):
     """The client's batch() (one re-flow for many writes), or nothing for a client without one."""
     import contextlib
@@ -985,7 +1015,7 @@ def queue_chain(client: trundlr.TrundlrClient, project_id: int, stage: str,
                            Step(None, 0.1, "Approve this plan — marking done releases "
                                            "the chain (confirm_tiers).",
                                 resource="human")))
-    for name in steps:
+    for name in with_ledger(steps):
         st, _, sname = name.rpartition(":")
         st = st or stage
         plan_steps.append((st, sname, _step_of(stage, name)))
@@ -2358,7 +2388,7 @@ def _claims_gate(root: Path, m: project.Manifest, stage: str, markup: Path, *, d
     steps = CLAIMS_REWORK[kind]
     lines = [q for v in ans["missing"].values() for q in v]
     if dry_run:
-        print(f"[dry-run] {why} -> would queue {' -> '.join(steps)} -> next"
+        print(f"[dry-run] {why} -> would queue {' -> '.join(with_ledger(steps))} -> next"
               + (f"; gather searches: {lines}" if kind == "missing" else ""))
         return 0
     if not queueing:
@@ -2426,7 +2456,7 @@ def _route_deck(root: Path, m: project.Manifest, markup: Path, venue: str, check
         return check
     print(f"  deck      {why}")
     if dry_run:
-        print(f"[dry-run] would queue: {' -> '.join(steps)} -> next")
+        print(f"[dry-run] would queue: {' -> '.join(with_ledger(steps))} -> next")
         return None
     note = skipped
     if queueing:
@@ -3138,7 +3168,7 @@ def run_next(root: Path, stage: str | None = None, file: Path | None = None,
         what += f" ({venue})"
     summary = [f"{what}: {len(check['unresolved'])} unresolved ask(s) -> tier {tier}",
                f"  assessment: {plan.get('assessment', '')}",
-               f"  chain: {' -> '.join(steps)} -> next"]
+               f"  chain: {' -> '.join(with_ledger(steps))} -> next"]
     if plan.get("escalate"):
         summary.append(f"  NOTE: classifier wanted '{plan['escalate']}' — beyond this "
                        "stage's chains; queued the heaviest available instead. Review!")

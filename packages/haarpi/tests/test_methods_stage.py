@@ -52,7 +52,7 @@ def test_the_two_ramus_sessions_are_distinct_verbs():
 def test_the_methods_steps_name_the_review():
     """Same rabbitHole verbs as a literature review, pointed at the methods one by name."""
     steps = planner.STAGE_STEPS["design"]
-    for name, verb in (("methods_gather", "gather"), ("methods_collect", "collect"),
+    for name, verb in (("methods_gather", "gather"), ("methods_ledger", "collect"),
                        ("methods_build", "build"), ("methods_report", "report")):
         assert steps[name].command == f"haarpi rabbithole {verb} methods"
 
