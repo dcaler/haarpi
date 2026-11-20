@@ -262,3 +262,14 @@ def test_the_real_ocrmypdf_leaves_a_text_cover_page_alone(tmp_path):
     assert O.only_added(O.fingerprint(tmp_path / "c.pdf"), O.fingerprint(out)) == []
     assert fitz.open(out)[0].get_text() == fitz.open(tmp_path / "c.pdf")[0].get_text()
     assert not O.needs_ocr(O.page_text_lengths(out))
+
+
+def test_a_failure_from_an_older_check_is_tried_again_but_text_is_not(tmp_path):
+    z = FakeZotero(make_scan(tmp_path / "s.pdf").read_bytes())
+    att = z.pdf_attachment("K1")
+    O.save_record(att["key"], {"v": O.CHECK_VERSION - 1, "seen": [att["md5"]], "verdict": "failed"})
+    assert O.sweep(z, ["K1"], ocr=add_text_layer, say=lambda *_: None) == {"replaced": 1}
+    t = FakeZotero(make_scan(tmp_path / "t.pdf").read_bytes())
+    a2 = t.pdf_attachment("K2")
+    O.save_record(a2["key"], {"v": O.TEXT_SINCE, "seen": [a2["md5"]], "verdict": "text"})
+    assert O.sweep(t, ["K2"], ocr=_never, say=lambda *_: None) == {"known": 1}

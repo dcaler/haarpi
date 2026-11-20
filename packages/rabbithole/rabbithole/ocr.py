@@ -40,7 +40,12 @@ from . import pdfs
 PAGE_MIN_CHARS = 100        # a page with fewer characters of text counts as having none
 NEEDS_SHARE = 0.5           # OCR when more than half the pages have none
 STAMP_SHARE = 0.6           # a line on this share of the pages is a stamp, not the paper's text
-CHECK_VERSION = 2           # 2 (2026-11-20): stamps ignored; a "text" verdict from 1 is checked again
+CHECK_VERSION = 3           # bump when the check or the OCR changes; what an older one decided is
+                            # checked again, except a file it replaced or ocrmypdf made, and a
+                            # "text" verdict since TEXT_SINCE (that check has not changed)
+                            # 2 (2026-11-20): stamps ignored
+                            # 3 (2026-11-20): only pages without text OCR'd (Zahra & George failed)
+TEXT_SINCE = 2
 OCR_ARGS = ("--output-type", "pdf", "--optimize", "0", "-l", "eng", "--quiet")
 # A page with no text at all: OCR it, and leave any page that has text untouched. A scan whose
 # pages each carry a publisher's stamp (IEEE's "Authorized licensed use limited to …", 118
@@ -178,7 +183,9 @@ def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
     refused (the OCR changed more than text: not uploaded), failed (download, OCR or upload)."""
     key, cur = att["key"], att.get("md5") or ""
     rec = load_record(key)
-    current = rec.get("v") == CHECK_VERSION or rec.get("verdict") in ("replaced", "already")
+    v, verdict = rec.get("v") or 1, rec.get("verdict")
+    current = (v == CHECK_VERSION or verdict in ("replaced", "already")
+               or (verdict == "text" and v >= TEXT_SINCE))
     if cur and cur in (rec.get("seen") or []) and current:
         return "known"
     data = zc.fetch_attachment(key)
