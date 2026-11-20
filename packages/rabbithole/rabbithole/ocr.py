@@ -131,9 +131,19 @@ def only_added(before: list[dict], after: list[dict]) -> list[str]:
 
 # ── the OCR itself ──────────────────────────────────────────────────────────────
 
+def pages_to_read(lengths: list[int]) -> list[int]:
+    """The 1-based pages without text: the only ones offered to the OCR. A page with text, such
+    as a repository's cover sheet, is passed through untouched. Zahra & George 2002's cover
+    draws a logo at 2,880 dpi, and --redo-ocr on it tried to raster an 825-megapixel page."""
+    return [i + 1 for i, n in enumerate(lengths) if n < PAGE_MIN_CHARS]
+
+
 def run_ocrmypdf(src: Path, dst: Path) -> None:
     mode = MODE_STAMPED if has_any_text(src) else MODE_EMPTY
-    args = ["ocrmypdf", *OCR_ARGS, mode, str(src), str(dst)]
+    lengths = page_text_lengths(src)
+    todo = pages_to_read(lengths)
+    only = ["--pages", ",".join(map(str, todo))] if todo and len(todo) < len(lengths) else []
+    args = ["ocrmypdf", *OCR_ARGS, mode, *only, str(src), str(dst)]
     assert not set(args) & set(FORBIDDEN)
     r = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT)
     if r.returncode != 0:

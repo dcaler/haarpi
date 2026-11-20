@@ -233,3 +233,32 @@ def test_the_real_ocrmypdf_reads_a_stamped_scan_and_only_adds(tmp_path):
     O.run_ocrmypdf(tmp_path / "st.pdf", out)
     assert O.only_added(O.fingerprint(tmp_path / "st.pdf"), O.fingerprint(out)) == []
     assert not O.needs_ocr(O.page_text_lengths(out))
+
+
+def test_only_the_pages_without_text_are_offered_to_the_ocr(tmp_path, monkeypatch):
+    s = make_scan(tmp_path / "s.pdf", pages=4, cover_text=True)
+    ran = []
+
+    class Done:
+        returncode, stderr = 0, ""
+    monkeypatch.setattr(O.subprocess, "run", lambda args, **k: ran.append(args) or Done())
+    O.run_ocrmypdf(s, tmp_path / "o.pdf")
+    args = ran[0]
+    assert args[args.index("--pages") + 1] == "2,3,4"
+    ran.clear()
+    O.run_ocrmypdf(make_scan(tmp_path / "all.pdf", pages=3), tmp_path / "o2.pdf")
+    assert "--pages" not in ran[0]                       # every page is a scan: no list needed
+
+
+@pytest.mark.skipif(not O.available(), reason="ocrmypdf not installed")
+def test_the_real_ocrmypdf_leaves_a_text_cover_page_alone(tmp_path):
+    s = make_scan(tmp_path / "s.pdf", pages=3, cover_text=True)
+    d = fitz.open(s)
+    d[0].insert_image(fitz.Rect(500, 700, 505, 705), stream=fitz.open(make_scan(tmp_path / "x.pdf", pages=1))[0]
+                      .get_pixmap(dpi=72).tobytes("png"))           # a logo at a huge effective dpi
+    d.save(tmp_path / "c.pdf")
+    out = tmp_path / "o.pdf"
+    O.run_ocrmypdf(tmp_path / "c.pdf", out)
+    assert O.only_added(O.fingerprint(tmp_path / "c.pdf"), O.fingerprint(out)) == []
+    assert fitz.open(out)[0].get_text() == fitz.open(tmp_path / "c.pdf")[0].get_text()
+    assert not O.needs_ocr(O.page_text_lengths(out))
