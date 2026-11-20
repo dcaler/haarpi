@@ -147,10 +147,21 @@ _WIDEN_CAP = 600          # characters a passage may grow on each side to reach 
 _LOCATE_MIN_WORDS = 5     # a piece shorter than this is too common to locate
 
 
+_MARKS = {"Lm", "Sk", "Mn", "No"}   # modifier letters and accents, combining marks, superscripts
+
+
 def _tok(raw: str) -> str:
     """One word as compared: ligatures folded, soft and ordinary hyphens and the punctuation
-    around it dropped, case ignored. Digits, decimal points and % count."""
-    t = unicodedata.normalize("NFKC", _CITE_TAG.sub("", raw)).replace("\u00ad", "").replace("-", "").lower()
+    around it dropped, case ignored. Digits, decimal points and % count. A hat, tilde or
+    superscript at a word's edge is dropped too: maths in a PDF's text comes out as "ˆa" and a
+    model copies it as "²a" (DiCiccio & Efron 1996, whose verbatim sentence was not found)."""
+    raw = _CITE_TAG.sub("", raw)
+    i, j = 0, len(raw)
+    while i < j and unicodedata.category(raw[i]) in _MARKS:
+        i += 1
+    while j > i and unicodedata.category(raw[j - 1]) in _MARKS - {"No"}:   # km² stays km2
+        j -= 1
+    t = unicodedata.normalize("NFKC", raw[i:j]).replace("\u00ad", "").replace("-", "").lower()
     t = t.translate(str.maketrans({"“": "", "”": "", "‘": "", "’": "'", "–": "", "—": ""}))
     return re.sub(r"^[^\w%]+|[^\w%]+$", "", t)
 
@@ -250,6 +261,30 @@ def _passage_text(raw: str) -> str:
     return "…" + t if t[:1].islower() else t
 
 
+def _split_at_break(piece: list[str], paper: list[tuple[str, int, int]], min_share: float) -> list[list[str]]:
+    """A piece copied straight across a column, page or figure break: the paper has other text
+    between its two halves, so no single place holds the whole piece (Prada-Sánchez 1997: "…
+    always sufficed to reduce [figure] coverage error to less than 1%"). When the piece's
+    unmatched words are one run of five or more at its start or end, the two halves are
+    returned to be found separately; otherwise the piece as it was."""
+    from difflib import SequenceMatcher
+    if not paper:
+        return [piece]
+    share, i, j = _best_window(piece, paper)
+    if share >= min_share or share < 0.5:
+        return [piece]
+    words = [w for w, _, _ in paper[i:j]]
+    missed = [(a, b) for t, a, b, _, _ in SequenceMatcher(None, piece, words, autojunk=False).get_opcodes()
+              if t in ("delete", "replace") and b - a >= _LOCATE_MIN_WORDS]
+    if len(missed) != 1 or missed[0][0] not in (0,) and missed[0][1] != len(piece):
+        return [piece]
+    a, b = missed[0]
+    halves = [piece[:a], piece[a:b]] if b == len(piece) else [piece[a:b], piece[b:]]
+    if any(len(h) < _LOCATE_MIN_WORDS for h in halves):
+        return [piece]
+    return halves
+
+
 def _best_window(piece: list[str], paper: list[tuple[str, int, int]]) -> tuple[float, int, int]:
     """The paper's best match for `piece`, as (share of the piece's words matched in order,
     first paper word, last paper word + 1)."""
@@ -306,6 +341,7 @@ def locate_passage(quote: str, marked: str, min_share: float = 0.9) -> dict:
     paper = _words(marked)
     pieces = [[w for w, _, _ in _words(p)] for p in _ELISION.split(quote or "")]
     pieces = [p for p in pieces if len(p) >= _LOCATE_MIN_WORDS]
+    pieces = [q for p in pieces for q in _split_at_break(p, paper, min_share)]
     nearest: list[dict] = []
     for p in pieces:
         share, i, j = _best_window(p, paper) if paper else (0.0, 0, 0)

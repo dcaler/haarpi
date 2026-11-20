@@ -107,3 +107,22 @@ def test_prose_before_a_page_break_is_kept_and_the_pages_are_a_range():
     [p] = facts.locate_passage("the market for storage grew quickly and firms entered it from adjacent sectors",
                                paper)["passages"]
     assert p["text"].startswith("In the first period") and p["pages"] == [4, 5]
+
+
+def test_a_hat_the_model_copied_as_a_superscript_still_matches():
+    paper = "[p.8]\nEach of the three extra numbers ˆa; ˆz[0]; ˆcq corrects a deficiency of the standard method."
+    r = facts.locate_passage("Each of the three extra numbers ²a; ²z[0]; ²cq corrects a deficiency of the standard method", paper)
+    assert r["found"]
+
+
+def test_a_span_copied_across_a_column_break_is_found_in_two_halves():
+    paper = ("[p.3]\nFor the normal population the confidence level correction was always better than the "
+             "additive correction and always sufficed to reduce\nTable 2. Coverage of the intervals by sample "
+             "size and population, with the nominal level shown first in each column.\ncoverage error to less "
+             "than 1% (usually to less than 0.5%).")
+    span = ("the confidence level correction was always better than the additive correction and always sufficed "
+            "to reduce coverage error to less than 1% (usually to less than 0.5%)")
+    r = facts.locate_passage(span, paper)
+    assert r["found"] and "less than 1%" in " ".join(x["text"] for x in r["passages"])
+    assert not facts.locate_passage("the confidence level correction was always worse than nothing at all "
+                                    "and the table says something else entirely here", paper)["found"]
