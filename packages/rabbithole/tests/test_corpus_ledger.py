@@ -363,3 +363,24 @@ def test_collect_rejects_a_purpose_in_the_status_flag(project, monkeypatch):
     monkeypatch.setattr(mod._config, "load_global", lambda: type(
         "G", (), {"have_zotero": True})())
     assert mod.run_collect(str(project / "litReview"), statuses={"A": "methods"}) == 1
+
+
+def test_collect_checks_this_reviews_pdfs_for_scans_unless_told_not_to(project, monkeypatch):
+    """Every item the review would ingest goes to the OCR sweep; quarantined items do not."""
+    from rabbithole import corpus_ledger as mod
+    from rabbithole import ocr, zotero
+    monkeypatch.setattr(mod, "sync", lambda *a, **k: mod.Reconciliation())
+    monkeypatch.setattr(mod._config, "load_project", lambda d: type(
+        "C", (), {"project_name": "X", "zotero": {"collection_key": "K"}})())
+    monkeypatch.setattr(mod._config, "load_global", lambda: type("G", (), {"have_zotero": True})())
+    monkeypatch.setattr(zotero, "ZoteroClient", lambda gc: "zc")
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    swept = []
+    monkeypatch.setattr(ocr, "sweep", lambda zc, keys, **k: swept.append(sorted(keys)) or {"text": len(keys)})
+    mod.set_purpose(project, "A", [mod.LITERATURE])
+    mod.set_purpose(project, "B", [mod.LITERATURE])
+    mod.set_status(project, "B", mod.QUARANTINE)
+    assert mod.run_collect(str(project / "litReview")) == 0
+    assert swept == [["A"]]
+    assert mod.run_collect(str(project / "litReview"), ocr=False) == 0
+    assert swept == [["A"]]

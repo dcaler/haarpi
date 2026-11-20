@@ -132,6 +132,8 @@ def _run(argv: list[str] | None = None) -> int:
     col.add_argument("--all-as", default=None, choices=["literature", "methods"],
                      help="give every newly-found item this purpose instead of the purpose "
                           "of the review being run")
+    col.add_argument("--no-ocr", action="store_true",
+                     help="do not check this review's PDFs for scans, or OCR them in Zotero")
     _review_arg(col)
 
     rep = sub.add_parser("report",
@@ -302,7 +304,7 @@ def _run(argv: list[str] | None = None) -> int:
         if purposes is None or statuses is None:
             return 1
         return corpus_ledger.run_collect(args.dir, purposes=purposes, statuses=statuses,
-                                         default_purpose=args.all_as)
+                                         default_purpose=args.all_as, ocr=not args.no_ocr)
 
     if args.command == "report":
         _check_env(need_pandoc=True)

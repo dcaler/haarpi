@@ -1,0 +1,199 @@
+"""OCR for scans, written back into Zotero, adding a text layer and nothing else (2026-11-20).
+
+Scans are made here from rendered pages, so every test has a PDF with images and no text layer.
+The real ocrmypdf is run once (when it is installed) to show its settings only add text.
+"""
+from __future__ import annotations
+
+import hashlib
+
+import fitz
+import pytest
+
+from rabbithole import ocr as O
+
+WORDS = ("Resampling blocks of consecutive observations keeps the dependence within each block "
+         "and so gives valid variance estimates for stationary series of moderate length. ")
+
+
+@pytest.fixture(autouse=True)
+def stores(tmp_path, monkeypatch):
+    monkeypatch.setattr(O, "RECORDS", tmp_path / "rec")
+    monkeypatch.setattr(O, "BACKUPS", tmp_path / "bak")
+
+
+def make_scan(path, pages=3, cover_text=False):
+    """A PDF whose pages are pictures of text: what a JSTOR scan is."""
+    src = fitz.open()
+    p = src.new_page()
+    p.insert_textbox(fitz.Rect(50, 50, 545, 790), WORDS * 8, fontsize=13)
+    png = p.get_pixmap(dpi=150).tobytes("png")
+    doc = fitz.open()
+    for i in range(pages):
+        pg = doc.new_page()
+        if cover_text and i == 0:
+            pg.insert_text((72, 72), "Institute of Mathematical Statistics is collaborating with JSTOR " * 3, fontsize=9)
+        else:
+            pg.insert_image(pg.rect, stream=png)
+    doc.save(path)
+    return path
+
+
+def add_text_layer(src, dst):
+    """What a well-behaved OCR does: an invisible text layer over each image page."""
+    doc = fitz.open(src)
+    for pg in doc:
+        if len((pg.get_text() or "").strip()) < 100:
+            pg.insert_textbox(pg.rect, WORDS * 6, fontsize=11, render_mode=3)
+    doc.save(dst)
+
+
+def recompress(src, dst):
+    """A bad OCR: the text is added but the page image is re-encoded."""
+    doc = fitz.open(src)
+    for pg in doc:
+        for img in pg.get_images(full=True):
+            pix = fitz.Pixmap(doc, img[0])
+            doc.update_stream(img[0], pix.tobytes("jpeg"))
+        pg.insert_textbox(pg.rect, WORDS * 6, fontsize=11, render_mode=3)
+    doc.save(dst)
+
+
+class FakeZotero:
+    def __init__(self, data: bytes, fail_upload=False):
+        self.data, self.uploads, self.fail = data, [], fail_upload
+
+    def pdf_attachment(self, item_key):
+        return {"key": f"A{item_key}", "md5": hashlib.md5(self.data).hexdigest(), "filename": "paper.pdf"}
+
+    def fetch_attachment(self, key):
+        return self.data
+
+    def replace_attachment_file(self, key, data, *, filename, old_md5):
+        if self.fail:
+            raise RuntimeError("network")
+        self.uploads.append((key, filename, old_md5))
+        self.data = data
+
+
+def test_a_scan_is_told_from_a_text_pdf_page_by_page(tmp_path):
+    assert O.needs_ocr(O.page_text_lengths(make_scan(tmp_path / "s.pdf")))
+    assert O.needs_ocr(O.page_text_lengths(make_scan(tmp_path / "c.pdf", pages=4, cover_text=True)))
+    t = tmp_path / "t.pdf"
+    add_text_layer(make_scan(tmp_path / "s2.pdf"), t)
+    assert not O.needs_ocr(O.page_text_lengths(t))
+    assert not O.needs_ocr([])
+
+
+def test_the_comparison_catches_anything_but_added_text(tmp_path):
+    s = make_scan(tmp_path / "s.pdf")
+    good, bad = tmp_path / "g.pdf", tmp_path / "b.pdf"
+    add_text_layer(s, good)
+    recompress(s, bad)
+    assert O.only_added(O.fingerprint(s), O.fingerprint(good)) == []
+    assert any("image changed" in p for p in O.only_added(O.fingerprint(s), O.fingerprint(bad)))
+    fewer = tmp_path / "f.pdf"
+    d = fitz.open(s)
+    d.delete_page(0)
+    d.save(fewer)
+    assert O.only_added(O.fingerprint(s), O.fingerprint(fewer)) == ["3 pages became 2"]
+
+
+def test_a_scan_is_replaced_in_zotero_once_with_a_backup(tmp_path):
+    z = FakeZotero(make_scan(tmp_path / "s.pdf").read_bytes())
+    orig = z.data
+    assert O.sweep(z, ["K1"], ocr=add_text_layer, say=lambda *_: None) == {"replaced": 1}
+    assert z.uploads == [("AK1", "paper.pdf", hashlib.md5(orig).hexdigest())]
+    assert (O.BACKUPS / f"AK1_{hashlib.md5(orig).hexdigest()}.pdf").read_bytes() == orig
+    assert not O.needs_ocr(O.page_text_lengths(_write(tmp_path / "n.pdf", z.data)))
+    # the file it produced is never looked at again, let alone OCR'd
+    assert O.sweep(z, ["K1"], ocr=_never, say=lambda *_: None) == {"known": 1}
+    assert len(z.uploads) == 1
+
+
+def test_an_ocr_that_changes_more_than_text_is_refused_and_nothing_is_uploaded(tmp_path):
+    z = FakeZotero(make_scan(tmp_path / "s.pdf").read_bytes())
+    assert O.sweep(z, ["K1"], ocr=recompress, say=lambda *_: None) == {"refused": 1}
+    assert z.uploads == [] and "image changed" in O.load_record("AK1")["why"]
+    assert O.sweep(z, ["K1"], ocr=_never, say=lambda *_: None) == {"known": 1}      # logged once
+
+
+def test_text_pdfs_ocrmypdf_files_and_thin_results_are_left_alone(tmp_path):
+    t = tmp_path / "t.pdf"
+    add_text_layer(make_scan(tmp_path / "s.pdf"), t)
+    assert O.sweep(FakeZotero(t.read_bytes()), ["K1"], ocr=_never, say=lambda *_: None) == {"text": 1}
+    d = fitz.open(make_scan(tmp_path / "s3.pdf"))
+    d.set_metadata({"producer": "ocrmypdf 16.13.0"})
+    d.save(tmp_path / "o.pdf")
+    assert O.sweep(FakeZotero((tmp_path / "o.pdf").read_bytes()), ["K2"], ocr=_never,
+                   say=lambda *_: None) == {"already": 1}
+    z = FakeZotero(make_scan(tmp_path / "s4.pdf").read_bytes())
+    assert O.sweep(z, ["K3"], ocr=lambda a, b: _write(b, a.read_bytes()), say=lambda *_: None) == {"thin": 1}
+    assert z.uploads == []
+
+
+def test_a_failed_upload_is_tried_again_next_time(tmp_path):
+    z = FakeZotero(make_scan(tmp_path / "s.pdf").read_bytes(), fail_upload=True)
+    assert O.sweep(z, ["K1"], ocr=add_text_layer, say=lambda *_: None) == {"failed": 1}
+    z.fail = False
+    assert O.sweep(z, ["K1"], ocr=add_text_layer, say=lambda *_: None) == {"replaced": 1}
+
+
+def test_the_ocr_never_stacks_a_second_text_layer():
+    assert not set(O.OCR_ARGS) & set(O.FORBIDDEN)
+    assert "--skip-text" in O.OCR_ARGS and "pdf" in O.OCR_ARGS and "0" in O.OCR_ARGS
+
+
+@pytest.mark.skipif(not O.available(), reason="ocrmypdf not installed")
+def test_the_real_ocrmypdf_with_these_settings_only_adds_text(tmp_path):
+    s = make_scan(tmp_path / "s.pdf", pages=2, cover_text=False)
+    out = tmp_path / "o.pdf"
+    O.run_ocrmypdf(s, out)
+    assert O.only_added(O.fingerprint(s), O.fingerprint(out)) == []
+    assert not O.needs_ocr(O.page_text_lengths(out))
+    assert "resampling" in fitz.open(out)[0].get_text().lower()
+
+
+def test_zotero_replace_sends_the_old_md5_and_never_the_api_key_to_storage(monkeypatch):
+    from rabbithole import zotero as Z
+    sent = []
+
+    class R:
+        def __init__(self, code, js=None):
+            self.status_code, self._js = code, js
+
+        def json(self):
+            return self._js
+
+        def raise_for_status(self):
+            pass
+
+    class Client:
+        def post(self, url, headers=None, data=None, **kw):
+            sent.append(("api", url, dict(headers or {}), dict(data or {})))
+            if "upload" in (data or {}):
+                return R(204)
+            return R(200, {"url": "https://storage.example/up", "contentType": "multipart/form-data; b=x",
+                           "prefix": "P", "suffix": "S", "uploadKey": "UK"})
+
+    def storage(url, content=None, headers=None, timeout=None):
+        sent.append(("storage", url, dict(headers or {}), content))
+        return R(201)
+
+    monkeypatch.setattr(Z.httpx, "post", storage)
+    zc = Z.ZoteroClient.__new__(Z.ZoteroClient)
+    zc.prefix, zc._client = "https://api.zotero.org/users/1", Client()
+    zc.replace_attachment_file("ATT", b"%PDF-new", filename="p.pdf", old_md5="OLD")
+    auth, up, reg = sent
+    assert auth[2]["If-Match"] == "OLD" and auth[3]["md5"] == hashlib.md5(b"%PDF-new").hexdigest()
+    assert up[0] == "storage" and up[3] == b"P%PDF-newS" and "Zotero-API-Key" not in up[2]
+    assert reg[3] == {"upload": "UK"} and reg[2]["If-Match"] == "OLD"
+
+
+def _never(a, b):
+    raise AssertionError("OCR'd a file it should have left alone")
+
+
+def _write(path, data):
+    path.write_bytes(data)
+    return path

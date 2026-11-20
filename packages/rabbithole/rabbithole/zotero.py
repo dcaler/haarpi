@@ -305,7 +305,8 @@ class ZoteroClient:
             data = ch.get("data", {})
             if data.get("itemType") == "attachment" and \
                data.get("contentType") == "application/pdf":
-                return {"key": ch["key"], "md5": data.get("md5") or ""}
+                return {"key": ch["key"], "md5": data.get("md5") or "",
+                        "filename": data.get("filename") or ""}
         return None
 
     def fetch_attachment(self, attachment_key: str) -> bytes | None:
@@ -314,6 +315,36 @@ class ZoteroClient:
         except Exception:  # noqa: BLE001
             return None
         return r.content if r.status_code == 200 else None
+
+    def replace_attachment_file(self, attachment_key: str, data: bytes, *, filename: str,
+                                old_md5: str) -> None:
+        """Upload `data` as the attachment's file, in place: same attachment key, same item, same
+        collection (Zotero web API v3 file upload). `old_md5` is the file it replaces, sent as
+        If-Match, so a file changed in Zotero since it was read is never overwritten (412).
+        Used only by ocr.py, which has already checked that the new file only adds a text layer.
+        The upload itself goes to Zotero's storage URL without the API key."""
+        import hashlib
+        md5 = hashlib.md5(data).hexdigest()
+        cond = {"If-Match": old_md5} if old_md5 else {"If-None-Match": "*"}
+        form = {"Content-Type": "application/x-www-form-urlencoded", **cond}
+        r = self._client.post(f"{self.prefix}/items/{attachment_key}/file", headers=form,
+                              data={"md5": md5, "filename": filename, "filesize": str(len(data)),
+                                    "mtime": str(int(time.time() * 1000))})
+        if r.status_code == 412:
+            raise RuntimeError("the file changed in Zotero since it was read; left as it is")
+        r.raise_for_status()
+        auth = r.json()
+        if auth.get("exists"):
+            return
+        up = httpx.post(auth["url"], content=auth["prefix"].encode("latin-1") + data
+                        + auth["suffix"].encode("latin-1"),
+                        headers={"Content-Type": auth["contentType"]}, timeout=300)
+        if up.status_code != 201:
+            raise RuntimeError(f"storage upload returned HTTP {up.status_code}")
+        r = self._client.post(f"{self.prefix}/items/{attachment_key}/file", headers=form,
+                              data={"upload": auth["uploadKey"]})
+        if r.status_code != 204:
+            raise RuntimeError(f"upload register returned HTTP {r.status_code}")
 
     def download_attachment(self, attachment_key: str, dest: Path) -> bool:
         try:

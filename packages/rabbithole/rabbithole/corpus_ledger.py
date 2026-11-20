@@ -396,7 +396,7 @@ def sync(paths, cfg, gc, *, quiet: bool = False, own: set[str] | None = None,
 
 def run_collect(directory: str = ".", *, purposes: dict[str, str] | None = None,
                 statuses: dict[str, str] | None = None,
-                default_purpose: str | None = None) -> int:
+                default_purpose: str | None = None, ocr: bool = True) -> int:
     """`rabbitHole collect` — code newly-added papers into the ledger and say what is ready.
 
     Collect has always been the human's step: rabbitHole lists what it could not find, you
@@ -457,6 +457,22 @@ def run_collect(directory: str = ".", *, purposes: dict[str, str] | None = None,
 
     rows = load(project_root)
     mine = [r for r in rows.values() if r.ingestible(kind.name)]
+
+    # THIRD, every PDF of this review that is a scan gets a text layer, in Zotero itself
+    # (ocr.py): the person adds papers by hand and wants the text to live in the library.
+    # Each file is checked once per Zotero md5, so a collect with nothing new costs one
+    # children listing per item.
+    if ocr and mine:
+        from . import ocr as _ocr
+        if not _ocr.available():
+            print(f"  {runlog.stamp()}[warn] ocrmypdf is not installed: scanned PDFs are not OCR'd.")
+        else:
+            from .zotero import ZoteroClient
+            print(f"  {runlog.stamp()}Checking {len(mine)} PDF(s) for a text layer...")
+            counts = _ocr.sweep(ZoteroClient(gc), [r.key for r in mine])
+            print(f"  {runlog.stamp()}OCR: " + (", ".join(f"{n} {v}" for v, n in sorted(counts.items()))
+                                               or "no PDFs found"))
+
     have_pdf = {p.stem for p in paths.pdfs.glob("*.pdf")} if paths.pdfs.exists() else set()
     missing = [r for r in mine if r.key not in have_pdf]
     print(f"  {runlog.stamp()}{len(mine)} item(s) carry the '{kind.name}' role; "
