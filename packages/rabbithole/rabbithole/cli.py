@@ -256,7 +256,7 @@ def _run(argv: list[str] | None = None) -> int:
                               "gate; a methods review adds roles, roles-check and table before its gate)")
     crd.add_argument("step", choices=["init", "kind", "extract", "plant", "reread", "locate",
                                       "confirm", "own", "close", "topics", "roles", "roles-check",
-                                      "table", "gate"])
+                                      "table", "options", "gate"])
     crd.add_argument("--model", default=None,
                      help="kind, reread, confirm, own: which of the configured models answers")
     crd.add_argument("--part", type=int, default=0, help="extract: this part (0-based) ...")

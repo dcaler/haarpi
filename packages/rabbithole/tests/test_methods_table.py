@@ -53,16 +53,19 @@ class MethodsBrain(tg.FakeBrain):
         if system == MT.TABLE_SYS:
             self.calls.append("table")
             items = re.findall(r"^C(\d+)\. \[(\w+)\] ([^:(]+)", prompt, re.M)
+            col = {role: c for c, role, _ in MT.COLS}
             by: dict[str, dict] = {}
             for j, role, opt in items:
-                o = by.setdefault(opt.strip(), {"option": opt.strip(), **{c: [] for c in MT.CELLS},
-                                                "critique": "", "answer": "too big to say", "software_names": "Stata"})
-                o[role].append(int(j))
+                o = by.setdefault(opt.strip(), {"option": opt.strip(),
+                                                **{c: {"text": "", "ids": []} for c, _, _ in MT.COLS}})
+                o[col[role]]["ids"].append(int(j))
+                o[col[role]]["text"] = "it favours larger firms" if role == "criticises" else f"{role} text"
             rows = list(by.values())
             if rows:
-                rows[0]["critique"] = rows[0]["critique"] or "it favours larger firms"
-                rows[0]["property"].append(99)                     # out of range: dropped
-            rows.append({"option": "imagined option", **{c: [] for c in MT.CELLS}, "critique": "made up"})
+                rows[0]["when"]["ids"].append(99)                     # out of range: dropped
+                rows[0]["fixes"] = {"text": "too big to say", "ids": []}   # a phrase with no claim: dropped
+                rows[0]["software"] = {"text": "Stata", "ids": [1]}   # claim 1 is not a software claim: dropped
+            rows.append({"option": "imagined option", "problems": {"text": "made up", "ids": []}})
             return json.dumps({"options": rows, "open": "short sequences"})
         return super().coordinator(prompt, system, think, num_ctx)
 
@@ -117,13 +120,14 @@ def test_a_table_cites_only_claims_and_an_empty_family_costs_no_call(mrun):
     V = RG.verdicts(mrun)
     for f in (m1, m2):
         for o in f["options"]:
-            ids = [cid for c in MT.CELLS for cid in o[c]]
+            ids = [cid for c, _, _ in MT.COLS for cid in o[c]["ids"]]
             assert ids and all(cid in V and V[cid]["confirmed"] for cid in ids)
-            assert (o["critique"] != "") == bool(o["criticises"])  # text only where its cell has claims
-            assert (o["answer"] != "") == bool(o["answers"])
+            for c, _, _ in MT.COLS:
+                assert bool(o[c]["text"]) == bool(o[c]["ids"])     # a phrase only over claims
     assert not any(o["option"] == "imagined option" for f in out["families"] for o in f["options"])
     grants = next(o for o in m1["options"] if o["option"] == "grants")
-    assert grants["criticises"] == ["alpha2020#3"] and grants["critique"] == "it favours larger firms"
+    assert grants["problems"] == {"text": "it favours larger firms", "ids": ["alpha2020#3"]}
+    assert grants["software"]["ids"] == [] and grants["fixes"]["text"] == ""
 
 
 def test_two_role_runs_are_compared_pair_by_pair():
@@ -148,7 +152,9 @@ def test_the_methods_gate_opens_with_the_tables_and_releases_them(mrun, tmp_path
     page = fp.read_text()
     assert page.index("<h2>The tables") < page.index("<h2>The map") and "ramus design session" in page
     assert "Nothing in the corpus fills this table" in page and "M3. Hierarchical resampling" in page
-    assert "nothing in the corpus</td>" in page                   # an empty cell says so
+    assert "title='nothing in the corpus'>—</td>" in page          # an empty cell says so, briefly
+    assert page.index("table class='dt sum'") < page.index("id='fam-M1'")   # the summary leads
+    assert page.count("Alpha, 2020 ·") <= 3                      # one chip a paper, not one a claim
     gate = mrun.load("gate")
     assert gate["answers"].endswith("_methodsreview_gate_ra_DCR.json")
     ans = tmp_path / gate["answers"]
@@ -175,3 +181,47 @@ def test_a_literature_review_is_unchanged_by_any_of_this(tmp_path):
     T, _, _ = G.topic_listing(lit)
     assert [t.name for t in T] == ["A"]
     assert RG.page_name("P", "261120") == "261120_P_litreview_gate_ra.html"
+
+
+# ── options: claims extracted for the families ──────────────────────────────────
+
+OPTS = {"alpha2020": [
+    {"family": "M1", "option": "grants", "facet": "problem",
+     "claim": "Larger firms receive more public money than small firms in every region observed.",
+     "quotes": [{"text": "Larger firms receive more public money than small firms in every region we observe", "page": 2}]},
+    {"family": "M9", "option": "x", "facet": "what", "claim": "not a family", "quotes": []},
+    {"family": "M2", "option": "partnering", "facet": "opinion", "claim": "not a facet", "quotes": []}]}
+
+
+def test_options_are_read_per_paper_kept_on_the_card_under_the_families_and_tagged(mrun, monkeypatch):
+    class OptBrain(MethodsBrain):
+        def coordinator(self, prompt, system="", think=True, num_ctx=16384):
+            if system == MT.OPTIONS_SYS:
+                ck = "alpha2020" if "Alpha" in prompt else "beta2021"
+                return json.dumps({"items": OPTS.get(ck, [])})
+            return super().coordinator(prompt, system, think, num_ctx)
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: OptBrain())
+    got = MT.options(mrun.project, cfg=mrun.cfg)
+    assert got["items"] == 1                                    # M9 and a facet not listed: dropped
+    sig = mrun.extra
+    cd = mrun.card("alpha2020")
+    [c] = cd.meta()["extra_claims"][sig]
+    assert c["id"] == f"alpha2020#{sig}.1" and c["facet"] == "problem" and c["family"] == 0
+    assert c["id"] in [x["id"] for x in cd.claims()]            # this review's run sees it
+    assert c["id"] not in [x["id"] for x in C.card(mrun.cfg, "alpha2020").claims()]   # no other run does
+    MT.options(mrun.project, cfg=mrun.cfg)                      # read once: no second call
+    tg._all_steps(mrun)                                         # verified like any claim
+    assert c["verbatim"]
+    V = RG.verdicts(mrun)
+    assert c["id"] in V                                         # it went through every check
+    if V[c["id"]]["confirmed"]:
+        store = MT.roles(mrun.project, cfg=mrun.cfg)
+        assert store["claims"][c["id"]] == [{"family": 0, "role": "criticises", "option": "grants",
+                                             "condition": "", "given": True}]
+
+
+def test_a_methods_review_keeps_its_own_verdicts(mrun):
+    lit = C.card(mrun.cfg, "alpha2020")
+    meth = mrun.card("alpha2020")
+    assert meth.extra and meth._step_fp("verdict", None).name == f"verdict_x{meth.extra}.json"
+    assert lit._step_fp("verdict", None).name == "verdict.json"

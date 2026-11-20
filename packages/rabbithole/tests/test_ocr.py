@@ -273,3 +273,19 @@ def test_a_failure_from_an_older_check_is_tried_again_but_text_is_not(tmp_path):
     a2 = t.pdf_attachment("K2")
     O.save_record(a2["key"], {"v": O.TEXT_SINCE, "seen": [a2["md5"]], "verdict": "text"})
     assert O.sweep(t, ["K2"], ocr=_never, say=lambda *_: None) == {"known": 1}
+
+
+def test_a_garbled_text_layer_is_flagged_not_passed(tmp_path):
+    d = fitz.open()
+    for i in range(3):
+        sym = "#$%&'()*+,-./:;<=>?@[]^_{|}~"
+        junk = " ".join(sym[(k * 7 + i * 3) % len(sym)] + sym[(k * 5 + i) % len(sym)] + str(k % 10) for k in range(400))
+        d.new_page().insert_textbox(fitz.Rect(50, 50, 545, 790), junk, fontsize=10)
+    d.save(tmp_path / "g.pdf")
+    z = FakeZotero((tmp_path / "g.pdf").read_bytes())
+    said = []
+    assert O.sweep(z, ["K1"], ocr=_never, say=said.append) == {"garbled": 1}
+    assert z.uploads == [] and "fetch another copy" in said[0]
+    t = tmp_path / "t.pdf"
+    add_text_layer(make_scan(tmp_path / "s.pdf"), t)
+    assert O.word_share(t) > 0.5

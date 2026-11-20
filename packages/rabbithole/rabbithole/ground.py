@@ -36,6 +36,8 @@ from .facts import _PAGE_SPLIT, _passage_text, find_quote, locate_passage, page_
 
 ROLES = ("finding", "proposal", "synthesis")
 MIN_SHARE = 0.9             # a span is found when 90% of its words occur in order
+LOCATE_V = 2                # bump when the locator changes: a span it could not find is tried again
+                            # 2 (2026-11-20): maths accents, a span across a column break
 MIN_TEXT = 2000             # characters: less is an abstract or a failed extraction
 SAVE_EVERY = 10
 CARD_BUDGET = 32000         # characters of paper text per card call (~8k tokens)
@@ -105,6 +107,10 @@ class Run:
         self.cfg = cfg or C.load_config()
         self.dir = Path(self.paths.work) / "claims"
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.extra = None
+        if rhconfig.kind_of(self.project).name == "methods":
+            from . import methods_table as MT
+            self.extra = MT.family_sig(self.project)
 
     def file(self, name: str, model: str | None = None) -> Path:
         return self.dir / (f"{name}_{C.slug(model)}.json" if model else f"{name}.json")
@@ -119,7 +125,7 @@ class Run:
         return self.load("papers", default={}).get("citekeys") or []
 
     def card(self, ck: str) -> C.Card:
-        return C.card(self.cfg, ck)
+        return C.card(self.cfg, ck, self.extra)
 
     def cards(self) -> list[C.Card]:
         return [self.card(ck) for ck in self.citekeys()]
@@ -560,9 +566,10 @@ def locate(project_dir=".", cfg=None) -> dict:
             for m in V:
                 key = f"{m}|{cid}"
                 span = str((answers[m].get(cid) or {}).get("span") or "").strip()
-                if key in spans and spans[key].get("span") == span:
+                if key in spans and spans[key].get("span") == span and \
+                        (spans[key].get("v") == LOCATE_V or not spans[key].get("dropped")):
                     continue
-                spans[key] = {"verifier": m, "cid": cid, "span": span,
+                spans[key] = {"verifier": m, "cid": cid, "span": span, "v": LOCATE_V,
                               **(locate_parts(span, full) if span else
                                  {"passages": [], "dropped": [], "nearest": [], "parts": 0})}
             ps = [p for m in V for p in spans[f"{m}|{cid}"]["passages"]]
@@ -929,6 +936,7 @@ def main(step: str, directory: str = ".", model: str | None = None, part: int = 
           "close": lambda: close(directory), "topics": lambda: topics(directory),
           "roles": lambda: _mt().roles(directory), "roles-check": lambda: _mt().check(directory),
           "table": lambda: _mt().table(directory),
+          "options": lambda: _mt().options(directory, part=part, parts=parts),
           "gate": lambda: _gate(directory, seed)}[step]
     from . import runlog
     runlog.start()

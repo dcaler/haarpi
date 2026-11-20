@@ -87,9 +87,14 @@ def _load(fp: Path, default=None):
 class Card:
     """One paper's directory in the store."""
 
-    def __init__(self, store: Path, citekey: str):
+    def __init__(self, store: Path, citekey: str, extra: str | None = None):
+        """`extra`: a methods review's family fingerprint. Its run also sees the claims extracted
+        for those families (`extra_claims`), and keeps its own verdicts (verdict_x<sig>.json), so
+        a literature review on the same paper sees neither. Verifier answers stay in the shared
+        step files: they are keyed by claim id, and these ids carry the fingerprint."""
         self.citekey = citekey
         self.dir = Path(store) / citekey
+        self.extra = extra
 
     # the paper and its claims
     def meta(self) -> dict | None:
@@ -109,7 +114,9 @@ class Card:
         (self.dir / "text.txt").write_text(text, encoding="utf-8")
 
     def claims(self) -> list[dict]:
-        return (self.meta() or {}).get("claims") or []
+        m = self.meta() or {}
+        extra = ((m.get("extra_claims") or {}).get(self.extra) or []) if self.extra else []
+        return (m.get("claims") or []) + extra
 
     def extracted_by(self, extractor: str) -> bool:
         m = self.meta() or {}
@@ -123,8 +130,10 @@ class Card:
         _dump(self._step_fp(name, model), obj)
 
     def _step_fp(self, name: str, model: str | None) -> Path:
+        if name == "verdict" and self.extra and not model:
+            model = f"x{self.extra}"
         return self.dir / (f"{name}_{slug(model)}.json" if model else f"{name}.json")
 
 
-def card(cfg: CardsConfig, citekey: str) -> Card:
-    return Card(cfg.dir, citekey)
+def card(cfg: CardsConfig, citekey: str, extra: str | None = None) -> Card:
+    return Card(cfg.dir, citekey, extra)

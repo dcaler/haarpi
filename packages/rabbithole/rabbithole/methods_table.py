@@ -62,6 +62,133 @@ def label(i: int) -> str:
     return f"M{i + 1}"
 
 
+def family_sig(project_dir) -> str:
+    """A short fingerprint of the review's families: it keys the claims extracted for them, so
+    editing the families extracts afresh and another review's families never collide."""
+    import hashlib
+    from . import config as rhconfig
+    try:
+        cfg = rhconfig.load_project(project_dir)
+    except Exception:  # noqa: BLE001
+        return "none"
+    text = "\n".join(f"{t.name}: {t.covers}" for t in families(cfg))
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:6]
+
+
+# ── options: claims extracted for the families (2026-11-20) ─────────────────────
+# The card prompt takes a paper's 4-5 headline contributions. That fills a coverage map over
+# 191 papers, but a methods family has ~5 papers, and DigiPros' tables got ~8 claims a family
+# for six columns. So each paper is read again for what it says about the WAYS of doing each
+# family's procedure, one assertion an item (step 4 lost compound claims whose two halves sat in
+# different passages). The items are claims like any other: reread, locate, confirm and own
+# check them; only the confirmed reach the table.
+
+FACETS = {"what": "proposes", "when": "property", "problem": "criticises", "fix": "answers",
+          "compare": "compares", "software": "software"}
+OPTIONS_MAX = 14
+
+OPTIONS_SYS = """You read one academic paper for a methods review. The review must choose how to
+carry out the procedures listed as families. You report what THIS paper itself shows, proposes or
+finds about the specific ways of doing them. Respond with ONLY a JSON object."""
+
+OPTIONS_PROMPT = """Families:
+{families}
+
+PAPER: {label}: {title}
+{text}
+
+For each family this paper has something of its own to say about, list items. Each item is ONE
+assertion about one way of doing the procedure (an "option": a named method, estimator, index,
+algorithm or variant):
+  "family": "M1" ... the family it serves
+  "option": the way it is about, named as the paper names it, 2 to 6 words
+  "facet": one of
+     what     - what the option is or how it works
+     when     - how it behaves, or a condition under which it works or is accurate
+     problem  - a way it fails, or a condition under which it fails
+     fix      - a remedy the paper gives for a problem of an option
+     compare  - a head-to-head result between named options
+     software - a named implementation of the option
+  "claim": one sentence a reader understands alone. Name the option; never "this method" or
+           "the paper". Put in the condition or setting the paper states. Keep the paper's strength.
+  "quotes": 1 or 2 passages copied exactly from the text (8 to 40 words), each with its page
+           from the [p.N] markers
+
+Rules: one assertion an item (if a sentence would join two findings with "and", make two items).
+Only the paper's own results, proposals and arguments, not findings it reports from other work.
+Skip families the paper does not address. At most {cap} items.
+
+Reply: {{"items": [{{"family": "M1", "option": "", "facet": "", "claim": "", "quotes": [{{"text": "", "page": 0}}]}}]}}"""
+
+
+def _parse_options(form: dict, pages: dict, citekey: str, sig: str, n_fam: int, start: int = 0) -> list[dict]:
+    from .facts import find_quote
+    out, seen = [], set()
+    for it in form.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        m = re.fullmatch(r"\s*M?(\d+)\s*", str(it.get("family") or ""))
+        fam = int(m.group(1)) - 1 if m else -1
+        facet = str(it.get("facet") or "").strip().lower()
+        claim = " ".join(str(it.get("claim") or "").split())
+        option = " ".join(str(it.get("option") or "").split())[:80]
+        if not (0 <= fam < n_fam) or facet not in FACETS or not claim or not option or claim.lower() in seen:
+            continue
+        seen.add(claim.lower())
+        quotes = []
+        for q in (it.get("quotes") or [])[:2]:
+            q = q if isinstance(q, dict) else {"text": str(q)}
+            text = str(q.get("text") or "").strip()
+            if text:
+                hint = G._page(q.get("page"))
+                quotes.append({"text": text, "page": hint, "found": find_quote(text, pages, hint)})
+        out.append({"id": f"{citekey}#{sig}.{start + len(out) + 1}", "claim": claim, "quotes": quotes,
+                    "verbatim": bool(quotes) and all(q["found"] for q in quotes),
+                    "family": fam, "option": option, "facet": facet})
+    return out
+
+
+def options(project_dir=".", cfg=None, part: int = 0, parts: int = 1) -> dict:
+    """Each paper read once more for its own claims about the families' options; kept on the card
+    under the families' fingerprint (`extra_claims`), so only this review's run sees them."""
+    run = G.Run(project_dir, cfg)
+    sig, model = run.extra, run.cfg.extractor
+    pc = _project_cfg(run.project)
+    T = families(pc)
+    listing = "\n".join(f"{label(i)}. {t.name}" + (f" — {t.covers}" if t.covers else "") for i, t in enumerate(T))
+    brain, done, total = None, 0, 0
+    for i, cd in enumerate(run.cards()):
+        if i % parts != part:
+            continue
+        meta = cd.meta() or {}
+        if (meta.get("extra_by") or {}).get(sig) == model:
+            continue
+        brain = brain or G.brain_for(run.cfg, model)
+        text, t0 = cd.text(), G.time.time()
+        read = G.card_read(text)
+        windows = read["windows"] if read["mode"] == "merge" else [read["text"]]
+        pages, items = G.page_texts(text), []
+        for win in windows:
+            prompt = OPTIONS_PROMPT.format(families=listing, label=meta.get("label") or cd.citekey,
+                                           title=meta.get("title") or "", text=win, cap=OPTIONS_MAX)
+            items += _parse_options(G.ask(brain, model, prompt, OPTIONS_SYS), pages, cd.citekey, sig,
+                                    len(T), start=len(items))
+        meta = cd.meta() or {}                     # re-read: another worker may have written it
+        meta.setdefault("extra_claims", {})[sig] = items[:OPTIONS_MAX * len(windows)]
+        meta.setdefault("extra_by", {})[sig] = model
+        cd.write_meta(meta)
+        done, total = done + 1, total + len(items)
+        G._say(f"cards options: {meta.get('label') or cd.citekey} — {len(items)} items in "
+               f"{G.time.time() - t0:.0f}s")
+    G._say(f"cards options: {done} papers read this run, {total} items")
+    return {"papers": done, "items": total}
+
+
+def _project_cfg(project_dir):
+    from . import config as rhconfig
+    return rhconfig.load_project(project_dir)
+
+
 # ── roles ───────────────────────────────────────────────────────────────────────
 
 ROLE_SYS = """You tag claims from one academic paper for a methods review. The review compares the
@@ -141,9 +268,15 @@ def roles(project_dir=".", cfg=None, name: str = "roles") -> dict:
     listing = "\n".join(f"{label(i)}. {t.name}" + (f" — {t.covers}" if t.covers else "") for i, t in enumerate(T))
     brain = G.brain_for(run.cfg, model)
     done = failed = 0
+    given = {c["id"]: c for cd in run.cards() for c in cd.claims() if c.get("facet") in FACETS}
     for cd in run.cards():
         items = []
         for cid, text in G.confirmed_claims(cd):
+            if cid in given:                       # extracted for its family: tagged at extraction
+                c = given[cid]
+                store["claims"][cid] = [{"family": c["family"], "role": FACETS[c["facet"]],
+                                         "option": c["option"], "condition": "", "given": True}]
+                continue
             fams = [i for i, s in enumerate(scores.get(cid) or []) if s >= FAMILY_MIN]
             if fams and cid not in store["claims"]:
                 items.append((cid, text, fams))
@@ -171,8 +304,9 @@ def roles(project_dir=".", cfg=None, name: str = "roles") -> dict:
 
 def agreement(a: dict, b: dict) -> dict:
     """How often two role runs agree, on the (claim, family) pairs both tagged."""
-    def pairs(s):
-        return {(cid, t["family"]): t for cid, ts in (s.get("claims") or {}).items() for t in ts}
+    def pairs(s):          # tags given at extraction are the same in both runs: left out
+        return {(cid, t["family"]): t for cid, ts in (s.get("claims") or {}).items() for t in ts
+                if not t.get("given")}
     pa, pb = pairs(a), pairs(b)
     both = sorted(set(pa) & set(pb))
     same_role = sum(pa[k]["role"] == pb[k]["role"] for k in both)
@@ -200,10 +334,19 @@ def check(project_dir=".", cfg=None) -> dict:
 
 
 # ── the tables ──────────────────────────────────────────────────────────────────
+# Rows are options, columns what a methods reader asks of each: what it is, when it works, its
+# problems, their fixes, head-to-head results, software. A cell is one short phrase drawn only
+# from the claims it cites, and under it one chip a paper (2026-11-20: the first page printed
+# every claim in full and listed a paper once a claim, so a family ran to screens).
+
+COLS = (("what", "proposes", "What it is"), ("when", "property", "Works when"),
+        ("problems", "criticises", "Problems"), ("fixes", "answers", "Fixes"),
+        ("compared", "compares", "Compared"), ("software", "software", "Software"))
+PHRASE_WORDS = 18
 
 TABLE_SYS = """You build one row-per-option decision table for a methods review from tagged claims.
-Use only the claims given; never add an option, a critique or a name they do not carry. Respond
-with ONLY a JSON object."""
+Use only the claims given; never add an option, a property, a problem or a name they do not
+carry. Respond with ONLY a JSON object."""
 
 TABLE_PROMPT = """\
 Methods family: {family}
@@ -213,18 +356,23 @@ Tagged claims (number, role, the option it is about, the claim):
 {items}
 
 Group these into the {lo} to {hi} options in contention for this family: the distinct ways of
-doing the procedure that the claims are about. Merge names for the same way. A claim that compares
-options goes under every option it compares. For each option give the claim numbers that fill each
-cell, by the claims' roles:
-  "proposes", "property", "criticises", "answers", "compares", "software"
-and one plain sentence for each of these, only from the claims in that cell ("" when it is empty):
-  "critique": what the criticises claims say against it
-  "answer": what the answers claims say in reply
-  "software": the implementations the software claims name
+doing the procedure, named as a methods reader would name them (a method, estimator, index or
+algorithm; never a topic like "choosing a measure"). Merge names for the same way. A compares
+claim goes under every option it compares.
+
+For each option and each column below, give the numbers of the claims whose role fills it, and a
+phrase of at most {words} words saying what those claims say (nothing else):
+  "what"     from proposes claims   - what the option is
+  "when"     from property claims   - how it behaves, when it works
+  "problems" from criticises claims - how or when it fails
+  "fixes"    from answers claims    - remedies for its problems
+  "compared" from compares claims   - how it fares against the others
+  "software" from software claims   - its implementations
 Then "open": one sentence on what these claims leave unresolved for this family, or "".
 
-Reply: {{"options": [{{"option": "", "proposes": [], "property": [], "criticises": [], "answers": [],
-"compares": [], "software": [], "critique": "", "answer": "", "software_names": ""}}], "open": ""}}"""
+Reply: {{"options": [{{"option": "", "what": {{"text": "", "ids": []}}, "when": {{"text": "", "ids": []}},
+"problems": {{"text": "", "ids": []}}, "fixes": {{"text": "", "ids": []}}, "compared": {{"text": "", "ids": []}},
+"software": {{"text": "", "ids": []}}}}], "open": ""}}"""
 
 
 def _family_items(T, store: dict, V: dict) -> list[list[dict]]:
@@ -239,9 +387,15 @@ def _family_items(T, store: dict, V: dict) -> list[list[dict]]:
     return out
 
 
+def _phrase(text) -> str:
+    words = " ".join(str(text or "").split()).split()
+    return " ".join(words[:PHRASE_WORDS]) + (" …" if len(words) > PHRASE_WORDS else "")
+
+
 def _parse_table(form: dict, items: list[dict]) -> dict | None:
-    """The reply as options whose cells hold claim ids. A number outside the list, a cell not
-    named, and a sentence for an empty cell are all dropped; an option with no claims is dropped."""
+    """The reply as options whose cells hold a phrase and claim ids. An id outside the list, or
+    whose claim's role is not the column's, is dropped; a phrase with no ids left is dropped; an
+    option with no claims is dropped."""
     opts = form.get("options")
     if not isinstance(opts, list):
         return None
@@ -250,22 +404,19 @@ def _parse_table(form: dict, items: list[dict]) -> dict | None:
         if not isinstance(o, dict) or not str(o.get("option") or "").strip():
             continue
         row = {"option": " ".join(str(o["option"]).split())[:80]}
-        for c in CELLS:
+        for col, role, _ in COLS:
+            cell = o.get(col) if isinstance(o.get(col), dict) else {}
             ids = []
-            for x in o.get(c) or []:
+            for x in cell.get("ids") or []:
                 m = re.fullmatch(r"\s*C?(\d+)\s*", str(x))
                 if m and 1 <= int(m.group(1)) <= len(items):
-                    cid = items[int(m.group(1)) - 1]["id"]
-                    if cid not in ids:
-                        ids.append(cid)
-            row[c] = ids
+                    it = items[int(m.group(1)) - 1]
+                    if it["role"] == role and it["id"] not in ids:
+                        ids.append(it["id"])
+            row[col] = {"text": _phrase(cell.get("text")) if ids else "", "ids": ids}
             placed.update(ids)
-        if not any(row[c] for c in CELLS):
+        if not any(row[c]["ids"] for c, _, _ in COLS):
             continue
-        row["critique"] = " ".join(str(o.get("critique") or "").split()) if row["criticises"] else ""
-        row["answer"] = " ".join(str(o.get("answer") or "").split()) if row["answers"] else ""
-        row["software_names"] = (" ".join(str(o.get("software_names") or o.get("software_text") or "").split())
-                                 if row["software"] else "")
         out.append(row)
     if not out:
         return None
@@ -294,7 +445,7 @@ def table(project_dir=".", cfg=None) -> dict:
             lines = "\n".join(f"C{j}. [{it['role']}] {it['option']}"
                               + (f" (when: {it['condition']})" if it["condition"] else "") + f": {it['claim']}"
                               for j, it in enumerate(items, 1))
-            prompt = TABLE_PROMPT.format(family=t.name, covers=t.covers, items=lines,
+            prompt = TABLE_PROMPT.format(family=t.name, covers=t.covers, items=lines, words=PHRASE_WORDS,
                                          lo=2 if len(items) > 1 else 1, hi=MAX_OPTIONS)
             got = _parse_table(G.ask(brain, model, prompt, TABLE_SYS, ctx=16384), items)
             if got is None:
@@ -313,65 +464,87 @@ def table(project_dir=".", cfg=None) -> dict:
 
 # ── the gate's table block ──────────────────────────────────────────────────────
 
-_HEADS = (("Option", None), ("How it behaves", "property"), ("The critique", "criticises"),
-          ("Answered by", "answers"), ("Compared in", "compares"), ("Software", "software"))
+def _ids(o: dict, col: str) -> list[str]:
+    cell = o.get(col)
+    return (cell.get("ids") if isinstance(cell, dict) else cell) or []
 
 
 def table_ids(tables: dict) -> set[str]:
     """Every claim id a table cell cites: what the gate's sample is drawn toward."""
-    return {cid for f in tables.get("families") or [] for o in f.get("options") or [] for c in CELLS
-            for cid in o.get(c) or []}
+    return {cid for f in tables.get("families") or [] for o in f.get("options") or [] for c, _, _ in COLS
+            for cid in _ids(o, c)}
+
+
+def filled(f: dict) -> dict[str, int]:
+    """How many of the family's options have each column filled."""
+    return {c: sum(bool(_ids(o, c)) for o in f.get("options") or []) for c, _, _ in COLS}
 
 
 def thin(f: dict) -> bool:
-    """A family a design session should not lean on: under two options, or no critique at all."""
-    opts = f.get("options") or []
-    return len(opts) < 2 or not any(o.get("criticises") for o in opts)
+    """A family a design session should not lean on: under two options, or no problem named."""
+    return len(f.get("options") or []) < 2 or not filled(f)["problems"]
+
+
+def summary(tables: dict) -> str:
+    """The coverage check: one row a family, counts only, each linking to its table."""
+    head = ("<tr><th>Family</th><th>Claims</th><th>Papers</th><th>Options</th>"
+            + "".join(f"<th>{h}</th>" for _, _, h in COLS) + "<th></th></tr>")
+    rows = []
+    for f in tables.get("families") or []:
+        n, k = filled(f), len(f.get("options") or [])
+        cells = "".join(f"<td class='{'empty' if not n[c] else ''}'>{n[c]}</td>" for c, _, _ in COLS)
+        rows.append(f"<tr><td><a href='#fam-{esc(f['label'])}'>{esc(f['label'])} {esc(f['family'])}</a></td>"
+                    f"<td>{f.get('claims', 0)}</td><td>{f.get('papers', 0)}</td><td>{k}</td>{cells}"
+                    f"<td>{'<b class=bad>thin</b>' if thin(f) else ''}</td></tr>")
+    return ("<div class=tw><table class='dt sum'>" + head + "".join(rows) + "</table></div>"
+            "<p class='small mut'>Each column counts the options with that cell filled.</p>")
 
 
 def block(tables: dict, V: dict, metas: dict) -> str:
-    """The tables, one per family, each cell its sentence (if any) over the claims that carry it;
-    a claim opens to its passages and the PDF. An empty cell says so."""
-    def claims_html(ids):
-        lis = []
+    """The summary, then one table a family. A cell is its phrase over one chip a paper; a chip
+    opens to that paper's claims, each with its passages and the PDF."""
+    def chips(ids):
+        by: dict[str, list[str]] = {}
         for cid in ids:
-            r = V.get(cid) or {}
-            meta = metas.get(r.get("paper")) or {}
-            ev = "".join(f"<blockquote><span class=pg>p.{esc(q.get('page'))}</span> {esc(q.get('text'))}</blockquote>"
-                         for q in r.get("passages") or [])
-            lis.append(f"<details class=cl><summary><span class=mut>{esc(meta.get('label') or r.get('paper'))}"
-                       f"</span> {esc(r.get('claim'))}</summary>{ev}"
-                       f"<a class=mut href=\"{esc(meta.get('pdf'))}\">PDF</a> <span class=mut>{esc(cid)}</span></details>")
-        return "".join(lis)
+            by.setdefault((V.get(cid) or {}).get("paper") or cid.split("#")[0], []).append(cid)
+        out = []
+        for paper, cids in by.items():
+            meta = metas.get(paper) or {}
+            body = ""
+            for cid in cids:
+                r = V.get(cid) or {}
+                ev = "".join(f"<blockquote><span class=pg>p.{esc(q.get('page'))}</span> {esc(q.get('text'))}"
+                             f"</blockquote>" for q in r.get("passages") or [])
+                body += f"<p>{esc(r.get('claim'))} <span class=mut>{esc(cid)}</span></p>{ev}"
+            n = f" ·{len(cids)}" if len(cids) > 1 else ""
+            out.append(f"<details class=chip><summary>{esc(meta.get('label') or paper)}{n}</summary>{body}"
+                       f"<a class=mut href=\"{esc(meta.get('pdf'))}\">PDF</a></details>")
+        return "".join(out)
 
-    out = []
+    out = [summary(tables)]
     for f in tables.get("families") or []:
         opts = f.get("options") or []
-        flag = (" <b class=bad>thin: a design session should not lean on it</b>" if thin(f) else "")
-        head = (f"<div class=q><h3>{esc(f['label'])}. {esc(f['family'])}{flag}</h3>"
-                f"<p class='small mut'>{esc(f.get('covers'))}</p>"
-                f"<p class='small mut'>{f.get('claims', 0)} tagged claims from {f.get('papers', 0)} papers, "
-                f"{len(opts)} options</p>")
+        flag = " <b class=bad>thin</b>" if thin(f) else ""
+        head = (f"<div class=q id='fam-{esc(f['label'])}'><h3>{esc(f['label'])}. {esc(f['family'])}{flag}</h3>"
+                f"<p class='small mut'>{esc(f.get('covers'))}</p>")
         if not opts:
             out.append(head + "<p class=small><b class=bad>Nothing in the corpus fills this table.</b></p></div>")
             continue
         rows = []
         for o in opts:
-            cells = [f"<th>{esc(o['option'])}{claims_html(o.get('proposes') or [])}</th>"]
-            for _, c in _HEADS[1:]:
-                ids = o.get(c) or []
-                text = {"criticises": o.get("critique"), "answers": o.get("answer"),
-                        "software": o.get("software_names")}.get(c) or ""
-                cells.append(f"<td>{esc(text)}{claims_html(ids)}</td>" if ids else
-                             "<td class=empty>nothing in the corpus</td>")
+            cells = [f"<th>{esc(o['option'])}</th>"]
+            for c, _, _ in COLS:
+                cell = o.get(c) if isinstance(o.get(c), dict) else {"text": "", "ids": o.get(c) or []}
+                cells.append(f"<td>{esc(cell.get('text'))}{chips(cell['ids'])}</td>" if cell["ids"] else
+                             "<td class=empty title='nothing in the corpus'>—</td>")
             rows.append("<tr>" + "".join(cells) + "</tr>")
         extra = ""
         if f.get("open"):
             extra += f"<p class=small><b>Open whatever is chosen:</b> {esc(f['open'])}</p>"
         if f.get("unplaced"):
             extra += (f"<details class=small><summary>{len(f['unplaced'])} tagged claims the table did not place"
-                      f"</summary>{claims_html(f['unplaced'])}</details>")
-        out.append(head + "<div class=tw><table class=dt><tr>"
-                   + "".join(f"<td><b>{h}</b></td>" for h, _ in _HEADS) + "</tr>"
+                      f"</summary>{chips(f['unplaced'])}</details>")
+        out.append(head + "<div class=tw><table class=dt><tr><th>Option</th>"
+                   + "".join(f"<th>{h}</th>" for _, _, h in COLS) + "</tr>"
                    + "".join(rows) + "</table></div>" + extra + "</div>")
     return "".join(out)

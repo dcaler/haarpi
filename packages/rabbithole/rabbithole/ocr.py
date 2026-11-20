@@ -45,7 +45,10 @@ CHECK_VERSION = 3           # bump when the check or the OCR changes; what an ol
                             # "text" verdict since TEXT_SINCE (that check has not changed)
                             # 2 (2026-11-20): stamps ignored
                             # 3 (2026-11-20): only pages without text OCR'd (Zahra & George failed)
-TEXT_SINCE = 2
+                            # 4 (2026-11-20): a garbled text layer is flagged (Tibshirani 2001)
+TEXT_SINCE = 4
+WORD_SHARE_MIN = 0.2        # a text layer with fewer real words than this is garbled: DigiPros'
+                            # papers read 0.39-0.51 (maths included); Tibshirani 2001 read 0.00
 OCR_ARGS = ("--output-type", "pdf", "--optimize", "0", "-l", "eng", "--quiet")
 # A page with no text at all: OCR it, and leave any page that has text untouched. A scan whose
 # pages each carry a publisher's stamp (IEEE's "Authorized licensed use limited to …", 118
@@ -84,6 +87,17 @@ def has_any_text(path: Path) -> bool:
     import fitz
     with fitz.open(path) as doc:
         return any((p.get_text() or "").strip() for p in doc)
+
+
+def word_share(path: Path) -> float:
+    """The share of the text's tokens that are plain words. A font with no map from glyphs to
+    letters renders perfectly and extracts as symbols (Tibshirani, Walther & Hastie 2001)."""
+    import fitz
+    import re
+    with fitz.open(path) as doc:
+        toks = " ".join(p.get_text() or "" for p in doc).split()
+    words = [w for w in toks if re.fullmatch(r"[A-Za-z][a-z]{2,}[.,;:]?", w)]
+    return len(words) / len(toks) if toks else 0.0
 
 
 def needs_ocr(lengths: list[int]) -> bool:
@@ -178,7 +192,8 @@ def save_record(att_key: str, rec: dict) -> None:
 def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
     """Check one Zotero PDF attachment and, if it is a scan, replace it with the OCR'd file.
 
-    Returns what happened: known (this md5 was seen before), text (has a text layer),
+    Returns what happened: known (this md5 was seen before), text (has a text layer), garbled
+    (a text layer of symbols, not words: named so the person fetches another copy),
     already (ocrmypdf made it), replaced, thin (OCR found little text: not uploaded),
     refused (the OCR changed more than text: not uploaded), failed (download, OCR or upload)."""
     key, cur = att["key"], att.get("md5") or ""
@@ -207,6 +222,10 @@ def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
             if "ocrmypdf" in producer(src).lower():
                 return done("already")
             if not needs_ocr(page_text_lengths(src)):
+                share = word_share(src)
+                if share < WORD_SHARE_MIN:
+                    # OCR would have to raster every page to replace it, which is not "only adds"
+                    return done("garbled", why=f"text layer is {share:.0%} words: fetch another copy")
                 return done("text")
             before = fingerprint(src)
             ocr(src, dst)
@@ -243,7 +262,7 @@ def sweep(zc, item_keys: list[str], *, ocr=run_ocrmypdf, say=print) -> dict:
         t0 = time.monotonic()
         v = process(zc, att, ocr=ocr)
         counts[v] = counts.get(v, 0) + 1
-        if v not in ("known", "text", "already"):
+        if v not in ("known", "text", "already"):           # garbled is named: the person fetches it
             why = load_record(att["key"]).get("why")
             say(f"    [ocr] {ik}: {v}{f' ({why})' if why else ''}, {time.monotonic() - t0:.0f}s")
     return counts

@@ -460,7 +460,10 @@ blockquote{margin:.3em 0;padding:3px 10px;border-left:3px solid var(--acc);font-
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--rule);padding:10px 16px}
 footer .in{max-width:900px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .tw{overflow-x:auto}table.dt td,table.dt th{border:1px solid var(--rule);padding:5px 7px;font-size:.88em;text-align:left;vertical-align:top;font-weight:normal}
-table.dt th{font-weight:600;width:16%}td.empty{color:var(--mut);font-style:italic}details.cl{margin:3px 0;font-size:.95em}details.cl summary{cursor:pointer}
+table.dt th{font-weight:600}table.dt tr>th:first-child{width:14%}td.empty{color:var(--mut);text-align:center}
+table.sum td{text-align:center}table.sum td:first-child{text-align:left}
+details.chip{display:inline;font-size:.85em}details.chip>summary{display:inline-block;cursor:pointer;margin:2px 3px 0 0;padding:0 6px;border:1px solid var(--rule);border-radius:9px;color:var(--mut);list-style:none}
+details.chip>summary::-webkit-details-marker{display:none}details.chip[open]{display:block;margin:4px 0;padding:4px 6px;border-left:2px solid var(--rule)}
 #read{flex:1 1 280px;font-size:.9em}#read b.ok{color:var(--ok)}#read b.bad{color:var(--bad)}#read b.warn{color:var(--warn)}
 </style>"""
 
