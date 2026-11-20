@@ -250,9 +250,11 @@ def _run(argv: list[str] | None = None) -> int:
 
     crd = sub.add_parser("cards",
                          help="claim grounding: give each paper its card, one step per task "
-                              "(init, kind, extract, plant, reread, locate, confirm, own, close, topics, gate)")
+                              "(init, kind, extract, plant, reread, locate, confirm, own, close, topics, "
+                              "gate; a methods review adds roles, roles-check and table before its gate)")
     crd.add_argument("step", choices=["init", "kind", "extract", "plant", "reread", "locate",
-                                      "confirm", "own", "close", "topics", "gate"])
+                                      "confirm", "own", "close", "topics", "roles", "roles-check",
+                                      "table", "gate"])
     crd.add_argument("--model", default=None,
                      help="kind, reread, confirm, own: which of the configured models answers")
     crd.add_argument("--part", type=int, default=0, help="extract: this part (0-based) ...")

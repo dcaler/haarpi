@@ -830,7 +830,12 @@ def topic_listing(project_dir) -> tuple[list, str, str]:
     the scorer reads. Topics belong to the project, so their scores do too (not the card)."""
     from . import config as rhconfig
     from .facts import resolve_topics, topics_signature
-    T = resolve_topics(rhconfig.load_project(project_dir))
+    pc = rhconfig.load_project(project_dir)
+    T = resolve_topics(pc)
+    # A methods review's topics are its families (its asks), unless it names topics of its own
+    from . import methods_table as MT
+    if MT.is_methods(project_dir) and not (getattr(pc, "topics", None) or []):
+        T = MT.families(pc)
     listing = "\n".join(f"T{i}. {t.name}" + (f" — covers: {t.covers}" if t.covers else "")
                         for i, t in enumerate(T, 1))
     return T, topics_signature(T), listing
@@ -902,6 +907,11 @@ def topics_need(run: "Run", keys: list[str]) -> int:
     return n
 
 
+def _mt():
+    from . import methods_table
+    return methods_table
+
+
 def _gate(directory, seed):
     from . import gate
     return gate.build(directory, seed=seed)
@@ -917,6 +927,8 @@ def main(step: str, directory: str = ".", model: str | None = None, part: int = 
           "reread": lambda: reread(directory, model or ""), "locate": lambda: locate(directory),
           "confirm": lambda: confirm(directory, model or ""), "own": lambda: own(directory, model or ""),
           "close": lambda: close(directory), "topics": lambda: topics(directory),
+          "roles": lambda: _mt().roles(directory), "roles-check": lambda: _mt().check(directory),
+          "table": lambda: _mt().table(directory),
           "gate": lambda: _gate(directory, seed)}[step]
     from . import runlog
     runlog.start()

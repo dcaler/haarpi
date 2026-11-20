@@ -47,21 +47,26 @@ esc = lambda s: html.escape(str(s or ""), quote=True)        # noqa: E731
 
 # ── names ───────────────────────────────────────────────────────────────────────
 
-def page_name(short: str, date: str) -> str:
-    return f"{date}_{short}_litreview_gate_ra.html"
+def page_name(short: str, date: str, infix: str = "litreview") -> str:
+    return f"{date}_{short}_{infix}_gate_ra.html"
 
 
-def map_name(short: str, date: str) -> str:
-    return f"{date}_{short}_litreview_gatemap_ra.html"
+def map_name(short: str, date: str, infix: str = "litreview") -> str:
+    return f"{date}_{short}_{infix}_gatemap_ra.html"
 
 
-def answers_name(short: str, date: str, initials: str) -> str:
-    return f"{date}_{short}_litreview_gate_ra_{initials}.json"
+def answers_name(short: str, date: str, initials: str, infix: str = "litreview") -> str:
+    return f"{date}_{short}_{infix}_gate_ra_{initials}.json"
 
 
-def release_name(short: str, date: str) -> str:
+def release_name(short: str, date: str, infix: str = "litreview") -> str:
     """No author token: a release (haarpi.naming)."""
-    return f"{date}_{short}_litreview.claims.json"
+    return f"{date}_{short}_{infix}.claims.json"
+
+
+def _infix(run: G.Run) -> str:
+    from . import config as rhconfig
+    return rhconfig.kind_of(run.project).infix
 
 
 # ── what the page is built from ─────────────────────────────────────────────────
@@ -112,11 +117,15 @@ def placement(per_paper: dict[str, list[list[int]]], n_topics: int) -> dict[str,
     return out
 
 
-def pick_sample(confirmed: list[dict], seed: int, n: int = SAMPLE, per_paper: int = PER_PAPER) -> list[dict]:
+def pick_sample(confirmed: list[dict], seed: int, n: int = SAMPLE, per_paper: int = PER_PAPER,
+                prefer: set[str] | None = None) -> list[dict]:
     """`n` confirmed claims at random, twice as likely to have a direction (the kind the
-    canaries show slips most), at most `per_paper` from one paper."""
+    canaries show slips most), at most `per_paper` from one paper. A methods gate passes the
+    claims its tables cite as `prefer`: those are what reach the design session, so they are
+    four times as likely to be drawn."""
     rng = random.Random(seed)
-    pool = [(r, 2.0 if DIRECTION.search(r["claim"]) else 1.0) for r in sorted(confirmed, key=lambda r: r["id"])]
+    pool = [(r, (2.0 if DIRECTION.search(r["claim"]) else 1.0) * (4.0 if prefer and r["id"] in prefer else 1.0))
+            for r in sorted(confirmed, key=lambda r: r["id"])]
     pick, used = [], Counter()
     while len(pick) < n and pool:
         r = rng.choices([p for p, _ in pool], weights=[w for _, w in pool])[0]
@@ -177,6 +186,13 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
     names = [t.name for t in T]
     question = (pc.questions or [""])[0]
     date = time.strftime("%y%m%d")
+    infix = _infix(run)
+    from . import methods_table as MT
+    methods = MT.is_methods(run.project)
+    tables = run.load("table") if methods else {}
+    if methods and not tables.get("families"):
+        raise SystemExit("cards gate: a methods review's gate opens with its tables "
+                         "(run `rabbithole cards roles methods` and `cards table methods` first)")
     prev = run.load("gate")
     # a fresh gate draws a fresh sample: the seed after the last one, or today's date
     seed = int(seed if seed is not None else (prev["seed"] + 1 if prev.get("seed") else date))
@@ -193,12 +209,13 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
 
     out = Path(run.paths.output)
     out.mkdir(parents=True, exist_ok=True)
-    mp = out / map_name(short, date)
+    mp = out / map_name(short, date, infix)
     mp.write_text(_map(run, metas, by_paper, n_claims, placed, names, short), encoding="utf-8")
 
     # only claims never judged at an earlier gate (PLAN §5): a judged claim is pinned
     seen = judged_ids(run, V)
-    pick = pick_sample([r for r in conf if r["id"] not in seen], seed)
+    fresh = [r for r in conf if r["id"] not in seen]
+    pick = pick_sample(fresh, seed, prefer=MT.table_ids(tables)) if methods else pick_sample(fresh, seed)
     cards = []
     for i, r in enumerate(pick, 1):
         meta = metas[r["paper"]]
@@ -237,16 +254,17 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
             for k in with_c)
         nn = (f"<p class='small mut'>Also here, nothing confirmed ({len(none)}): "
               + "; ".join(esc(metas[k].get("label") or k) for k in none) + "</p>") if none else ""
-        title = f"T{t + 1}. {esc(names[t])}" if t is not None else "Not placed under any topic"
+        tag = "M" if methods else "T"
+        title = f"{tag}{t + 1}. {esc(names[t])}" if t is not None else "Not placed under any topic"
         sub = (f"{len(ks)} papers, {sum(len(by_paper[k]) for k in ks)} confirmed claims" if t is not None
                else f"{len(ks)} papers with nothing to place them by")
-        tid = f"T{t + 1}" if t is not None else "none"
+        tid = f"{tag}{t + 1}" if t is not None else "none"
         blocks.append(f"<div class=q><h3>{title}</h3><p class='small mut'>{sub}</p><ul class=ideas>{lis}</ul>{nn}"
                       f"<label>What well-trod idea is missing here? <span class=mut>(each line goes to gather as a "
                       f"search)</span><textarea data-missing=\"{tid}\" rows=2></textarea></label></div>")
 
-    gate = {"date": date, "seed": seed, "sample": [r["id"] for r in pick], "page": page_name(short, date),
-            "answers": answers_name(short, date, initials), "short": short,
+    gate = {"date": date, "seed": seed, "sample": [r["id"] for r in pick], "page": page_name(short, date, infix),
+            "answers": answers_name(short, date, initials, infix), "short": short, "infix": infix,
             "topics": len(names), "confirmed": len(conf), "claims": len(V)}
     run.dump("gate", gate)
     meta_js = json.dumps({"project": short, "built_from": f"rabbithole cards gate ({date})", "seed": seed,
@@ -257,9 +275,14 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
         slips=_slips_block(close), cited=cited, n=len(pick), seed=seed, ndir=ndir, per_paper=PER_PAPER,
         wrong=WRONG_FOR_NO_CONFIDENCE, question=esc(question), ntopics=len(names),
         cards="".join(cards), blocks="".join(blocks), answers=esc(gate["answers"]),
+        reaches="the ramus design session" if methods else "raconteur",
+        tables=(_TABLES_HEAD + MT.block(tables, V, metas)) if methods else "",
         style=_STYLE, script=_SCRIPT.replace("__META__", meta_js).replace("__KEY__", f"gate-{short}-{date}-{seed}"))
     fp = out / gate["page"]
     fp.write_text(page, encoding="utf-8")
+    if methods:
+        G._say(f"cards gate: tables for {len(tables['families'])} families, "
+               f"{sum(MT.thin(f) for f in tables['families'])} thin")
     G._say(f"cards gate: {fp.name} — {len(pick)} in the sample ({ndir} with a direction, seed {seed}), "
            f"{len(blocks)} topic blocks; map {mp.name}")
     return fp
@@ -350,6 +373,9 @@ def release(project_dir, answers_fp: Path, dst: Path, cfg=None) -> dict:
                      "wrong": len(wrong), "canaries": close.get("canaries")},
             "questions": list(pc.questions or []), "topics": topics, "sources": sources,
             "claims": claims, "credited": []}
+    from . import methods_table as MT
+    if MT.is_methods(run.project):
+        blob["tables"] = run.load("table").get("families") or []
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     Path(dst).write_text(json.dumps(blob, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"claims": len(claims), "sources": len(sources), "left_out": len(wrong), "path": str(dst)}
@@ -362,12 +388,13 @@ _PAGE = """<!doctype html>
 <h1>Gate: {short}</h1>
 <p class=mut>Built {date}: {papers} papers, {confirmed} of {claims} claims confirmed, on {with_c} papers ·
 about 45 minutes · what you decide here is pinned: later runs never undo it</p>
-<div class=box>Nothing from this project reaches raconteur until it passes this gate. The machine checks catch
+<div class=box>Nothing from this project reaches {reaches} until it passes this gate. The machine checks catch
 invented claims and wrong settings well. This gate does two things they can't: it finds <b>what is missing</b>, and it
 <b>measures</b> how often a confirmed claim is still wrong.</div>
 <div class=budget><div><b>The map</b><br>~5 min</div><div><b>1 · Sample of {n}</b><br>~25 min</div>
 <div><b>2 · Missing ideas</b><br>~15 min</div></div>
 
+{tables}
 <h2>The map</h2>
 <p class=small>Each slice is a topic, each dot a paper; papers with more confirmed claims sit nearer the centre.
 Hover for a paper's first confirmed claim, click for all of them. <a href="{mapfile}">Open the map on its own</a>.</p>
@@ -432,6 +459,8 @@ blockquote{margin:.3em 0;padding:3px 10px;border-left:3px solid var(--acc);font-
 .qq{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;font-size:.92em}.qq>span{min-width:12em}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--rule);padding:10px 16px}
 footer .in{max-width:900px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.tw{overflow-x:auto}table.dt td,table.dt th{border:1px solid var(--rule);padding:5px 7px;font-size:.88em;text-align:left;vertical-align:top;font-weight:normal}
+table.dt th{font-weight:600;width:16%}td.empty{color:var(--mut);font-style:italic}details.cl{margin:3px 0;font-size:.95em}details.cl summary{cursor:pointer}
 #read{flex:1 1 280px;font-size:.9em}#read b.ok{color:var(--ok)}#read b.bad{color:var(--bad)}#read b.warn{color:var(--warn)}
 </style>"""
 
@@ -481,3 +510,11 @@ document.getElementById("save").onclick = () => {
   a.download = META.file; a.click();
 };
 </script>"""
+
+
+_TABLES_HEAD = """<h2>The tables: what the corpus offers for each family</h2>
+<p class=small>One table per methods family, built only from confirmed claims: each cell is a short sentence over the
+claims that carry it (open one for its passages and the PDF). <b>An empty cell is coverage the corpus does not
+have</b>; say under the family's block below if a reader of the field would expect it. No path is recommended here:
+the choice is made in the ramus design session. A family marked thin is one that session should not lean on.</p>
+"""
