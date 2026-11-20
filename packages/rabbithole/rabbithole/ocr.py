@@ -11,8 +11,9 @@ review, and costs one cheap check per file: a file is looked at once per Zotero 
 ONLY ADDS. The OCR'd file must be the original plus an invisible text layer, nothing else:
   * ocrmypdf runs with --output-type pdf (no PDF/A: Ghostscript would rewrite images and
     metadata), --optimize 0 (no recompression), --skip-text (a page with text is untouched),
-    and none of --deskew / --clean / --rotate-pages / --force-ocr / --redo-ocr (the last two
-    would stack a second text layer over the first);
+    or --redo-ocr for a scan whose only text is a stamp on every page (see MODE_STAMPED), and
+    never --deskew / --clean / --rotate-pages / --force-ocr (which would rasterise the page);
+    a file that already reads as text is never offered to the OCR at all;
   * before anything is uploaded the two files are compared: the same pages, each the same size,
     every embedded image the same pixel for pixel (its decoded data, size, depth and colour
     space), the same annotations. A lossless re-compression passes (ocrmypdf deflates an image
@@ -38,8 +39,17 @@ from . import pdfs
 
 PAGE_MIN_CHARS = 100        # a page with fewer characters of text counts as having none
 NEEDS_SHARE = 0.5           # OCR when more than half the pages have none
-OCR_ARGS = ("--output-type", "pdf", "--optimize", "0", "--skip-text", "-l", "eng", "--quiet")
-FORBIDDEN = ("--force-ocr", "--redo-ocr", "--deskew", "--clean", "--clean-final", "--rotate-pages")
+STAMP_SHARE = 0.6           # a line on this share of the pages is a stamp, not the paper's text
+CHECK_VERSION = 2           # 2 (2026-11-20): stamps ignored; a "text" verdict from 1 is checked again
+OCR_ARGS = ("--output-type", "pdf", "--optimize", "0", "-l", "eng", "--quiet")
+# A page with no text at all: OCR it, and leave any page that has text untouched. A scan whose
+# pages each carry a publisher's stamp (IEEE's "Authorized licensed use limited to …", 118
+# characters on every page of Xie & Beni 1991) would be skipped whole by --skip-text, so it is
+# OCR'd with --redo-ocr, which keeps visible text and OCRs the image around it. --redo-ocr
+# REPLACES an invisible OCR layer rather than stacking one; a file this module made is never
+# offered to it again (md5 record and Producer).
+MODE_EMPTY, MODE_STAMPED = "--skip-text", "--redo-ocr"
+FORBIDDEN = ("--force-ocr", "--deskew", "--clean", "--clean-final", "--rotate-pages")
 TIMEOUT = 1800
 RECORDS = pdfs.CACHE_ROOT / "ocr"
 BACKUPS = pdfs.CACHE_ROOT / "ocr_originals"
@@ -52,9 +62,23 @@ def md5(data: bytes) -> str:
 # ── what a file holds ───────────────────────────────────────────────────────────
 
 def page_text_lengths(path: Path) -> list[int]:
+    """Characters of text on each page, not counting a line that recurs on most pages (a
+    publisher's download stamp or watermark), so a stamped scan still reads as a scan."""
+    import fitz
+    from collections import Counter
+    with fitz.open(path) as doc:
+        pages = [[" ".join(ln.split()) for ln in (p.get_text() or "").splitlines() if ln.strip()] for p in doc]
+    if not pages:
+        return []
+    seen = Counter(ln for lines in pages for ln in set(lines))
+    stamp = {ln for ln, n in seen.items() if len(pages) >= 3 and n / len(pages) >= STAMP_SHARE}
+    return [len("".join("".join(ln for ln in lines if ln not in stamp).split())) for lines in pages]
+
+
+def has_any_text(path: Path) -> bool:
     import fitz
     with fitz.open(path) as doc:
-        return [len("".join((p.get_text() or "").split())) for p in doc]
+        return any((p.get_text() or "").strip() for p in doc)
 
 
 def needs_ocr(lengths: list[int]) -> bool:
@@ -108,7 +132,8 @@ def only_added(before: list[dict], after: list[dict]) -> list[str]:
 # ── the OCR itself ──────────────────────────────────────────────────────────────
 
 def run_ocrmypdf(src: Path, dst: Path) -> None:
-    args = ["ocrmypdf", *OCR_ARGS, str(src), str(dst)]
+    mode = MODE_STAMPED if has_any_text(src) else MODE_EMPTY
+    args = ["ocrmypdf", *OCR_ARGS, mode, str(src), str(dst)]
     assert not set(args) & set(FORBIDDEN)
     r = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT)
     if r.returncode != 0:
@@ -143,7 +168,8 @@ def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
     refused (the OCR changed more than text: not uploaded), failed (download, OCR or upload)."""
     key, cur = att["key"], att.get("md5") or ""
     rec = load_record(key)
-    if cur and cur in (rec.get("seen") or []):
+    current = rec.get("v") == CHECK_VERSION or rec.get("verdict") in ("replaced", "already")
+    if cur and cur in (rec.get("seen") or []) and current:
         return "known"
     data = zc.fetch_attachment(key)
     if not data or len(data) <= 2048:
@@ -151,7 +177,8 @@ def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
     seen = sorted(set(rec.get("seen") or []) | {cur or md5(data)})
 
     def done(verdict: str, **kw) -> str:
-        save_record(key, {**rec, "seen": sorted(set(seen) | set(kw.pop("also", []))), "verdict": verdict,
+        save_record(key, {**rec, "v": CHECK_VERSION, "seen": sorted(set(seen) | set(kw.pop("also", []))),
+                          "verdict": verdict,
                           "when": time.strftime("%Y-%m-%d %H:%M"), **kw})
         return verdict
 

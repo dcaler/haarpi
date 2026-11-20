@@ -24,17 +24,16 @@ def stores(tmp_path, monkeypatch):
 
 def make_scan(path, pages=3, cover_text=False):
     """A PDF whose pages are pictures of text: what a JSTOR scan is."""
-    src = fitz.open()
-    p = src.new_page()
-    p.insert_textbox(fitz.Rect(50, 50, 545, 790), WORDS * 8, fontsize=13)
-    png = p.get_pixmap(dpi=150).tobytes("png")
     doc = fitz.open()
     for i in range(pages):
         pg = doc.new_page()
         if cover_text and i == 0:
             pg.insert_text((72, 72), "Institute of Mathematical Statistics is collaborating with JSTOR " * 3, fontsize=9)
         else:
-            pg.insert_image(pg.rect, stream=png)
+            src = fitz.open()
+            p = src.new_page()
+            p.insert_textbox(fitz.Rect(50, 50, 545, 790), f"Section {i + 1}. " + _page_words(i + 1), fontsize=13)
+            pg.insert_image(pg.rect, stream=p.get_pixmap(dpi=150).tobytes("png"))
     doc.save(path)
     return path
 
@@ -42,20 +41,26 @@ def make_scan(path, pages=3, cover_text=False):
 def add_text_layer(src, dst):
     """What a well-behaved OCR does: an invisible text layer over each image page."""
     doc = fitz.open(src)
-    for pg in doc:
+    for i, pg in enumerate(doc):
         if len((pg.get_text() or "").strip()) < 100:
-            pg.insert_textbox(pg.rect, WORDS * 6, fontsize=11, render_mode=3)
+            pg.insert_textbox(pg.rect, f"Page {i} of the paper. " + _page_words(i), fontsize=11, render_mode=3)
     doc.save(dst)
+
+
+def _page_words(i):
+    """Each page its own text, as a real paper's is (text on every page is read as a stamp)."""
+    w = WORDS.split()
+    return " ".join(f"{x}{i}" if k % 3 == 0 else x for k, x in enumerate(w * 6))
 
 
 def recompress(src, dst):
     """A bad OCR: the text is added but the page image is re-encoded."""
     doc = fitz.open(src)
-    for pg in doc:
+    for i, pg in enumerate(doc):
         for img in pg.get_images(full=True):
             pix = fitz.Pixmap(doc, img[0])
             doc.update_stream(img[0], pix.tobytes("jpeg"))
-        pg.insert_textbox(pg.rect, WORDS * 6, fontsize=11, render_mode=3)
+        pg.insert_textbox(pg.rect, _page_words(i), fontsize=11, render_mode=3)
     doc.save(dst)
 
 
@@ -139,9 +144,27 @@ def test_a_failed_upload_is_tried_again_next_time(tmp_path):
     assert O.sweep(z, ["K1"], ocr=add_text_layer, say=lambda *_: None) == {"replaced": 1}
 
 
-def test_the_ocr_never_stacks_a_second_text_layer():
+def test_the_ocr_never_forces_and_never_cleans():
     assert not set(O.OCR_ARGS) & set(O.FORBIDDEN)
-    assert "--skip-text" in O.OCR_ARGS and "pdf" in O.OCR_ARGS and "0" in O.OCR_ARGS
+    assert O.MODE_EMPTY not in O.FORBIDDEN and O.MODE_STAMPED not in O.FORBIDDEN
+    assert "pdf" in O.OCR_ARGS and "0" in O.OCR_ARGS
+
+
+def test_a_scan_stamped_on_every_page_still_reads_as_a_scan(tmp_path):
+    s = make_scan(tmp_path / "s.pdf", pages=4)
+    d = fitz.open(s)
+    for pg in d:
+        pg.insert_text((20, 20), "Authorized licensed use limited to: CAMBRIDGE UNIV. Downloaded on November "
+                                 "18,2026 at 08:44:46 UTC from IEEE Xplore. Restrictions apply.", fontsize=5)
+    d.save(tmp_path / "st.pdf")
+    assert O.needs_ocr(O.page_text_lengths(tmp_path / "st.pdf")) and O.has_any_text(tmp_path / "st.pdf")
+
+
+def test_a_text_verdict_from_an_older_check_is_checked_again(tmp_path):
+    z = FakeZotero(make_scan(tmp_path / "s.pdf").read_bytes())
+    att = z.pdf_attachment("K1")
+    O.save_record(att["key"], {"seen": [att["md5"]], "verdict": "text"})          # version 1, wrong
+    assert O.sweep(z, ["K1"], ocr=add_text_layer, say=lambda *_: None) == {"replaced": 1}
 
 
 @pytest.mark.skipif(not O.available(), reason="ocrmypdf not installed")
@@ -197,3 +220,16 @@ def _never(a, b):
 def _write(path, data):
     path.write_bytes(data)
     return path
+
+
+@pytest.mark.skipif(not O.available(), reason="ocrmypdf not installed")
+def test_the_real_ocrmypdf_reads_a_stamped_scan_and_only_adds(tmp_path):
+    s = make_scan(tmp_path / "s.pdf", pages=3)
+    d = fitz.open(s)
+    for pg in d:
+        pg.insert_text((20, 20), "Authorized licensed use limited to: SOME UNIV. Restrictions apply.", fontsize=5)
+    d.save(tmp_path / "st.pdf")
+    out = tmp_path / "o.pdf"
+    O.run_ocrmypdf(tmp_path / "st.pdf", out)
+    assert O.only_added(O.fingerprint(tmp_path / "st.pdf"), O.fingerprint(out)) == []
+    assert not O.needs_ocr(O.page_text_lengths(out))
