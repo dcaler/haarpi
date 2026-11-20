@@ -194,7 +194,8 @@ def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
     seen = sorted(set(rec.get("seen") or []) | {cur or md5(data)})
 
     def done(verdict: str, **kw) -> str:
-        save_record(key, {**rec, "v": CHECK_VERSION, "seen": sorted(set(seen) | set(kw.pop("also", []))),
+        old = {k: x for k, x in rec.items() if k != "why"}       # a past failure's reason is not this one's
+        save_record(key, {**old, "v": CHECK_VERSION, "seen": sorted(set(seen) | set(kw.pop("also", []))),
                           "verdict": verdict,
                           "when": time.strftime("%Y-%m-%d %H:%M"), **kw})
         return verdict
