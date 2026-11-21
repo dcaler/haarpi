@@ -25,6 +25,7 @@ No recommended path and no "fits our case" judgement: the choice is made with th
 from __future__ import annotations
 
 import html
+import json
 import re
 
 from . import ground as G
@@ -121,18 +122,72 @@ Skip families the paper does not address. At most {cap} items.
 Reply: {{"items": [{{"family": "M1", "option": "", "facet": "", "claim": "", "quotes": [{{"text": "", "page": 0}}]}}]}}"""
 
 
-def _parse_options(form: dict, pages: dict, citekey: str, sig: str, n_fam: int, start: int = 0) -> list[dict]:
+FACET_WORDS = {"what": "what", "how": "what", "definition": "what", "when": "when", "works": "when",
+               "condition": "when", "conditions": "when", "behaviour": "when", "behavior": "when",
+               "property": "when", "problem": "problem", "problems": "problem", "failure": "problem",
+               "fails": "problem", "limitation": "problem", "fix": "fix", "fixes": "fix", "remedy": "fix",
+               "compare": "compare", "compared": "compare", "comparison": "compare",
+               "software": "software", "implementation": "software", "package": "software"}
+
+
+def _json_any(raw: str):
+    """The reply's first complete JSON value, an object or a list, or None."""
+    text = re.sub(r"```(?:json)?", "", raw or "")
+    dec = json.JSONDecoder()
+    for m in re.finditer(r"[\[{]", text):
+        try:
+            return dec.raw_decode(text, m.start())[0]
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+def _candidates(v, family=None) -> list[dict]:
+    """Every object in a reply that carries a claim, whatever the nesting: {"items": [...]}, a bare
+    list, {"M2": [...]} or [{"family": "M2", "items": [...]}]. A claim with no family of its own
+    takes its parent's."""
+    out = []
+    if isinstance(v, list):
+        for x in v:
+            out += _candidates(x, family)
+    elif isinstance(v, dict):
+        fam = v.get("family", family)
+        if "claim" in v:
+            out.append({**v, "family": fam})
+        else:
+            for k, x in v.items():
+                if isinstance(x, (list, dict)):
+                    out += _candidates(x, k if re.match(r"\s*M\d", str(k)) else fam)
+    return out
+
+
+def _family(value, names: list[str]) -> int:
+    """A family index from "M2", "M2: Clustering...", "2", or the family's name; -1 if none."""
+    s = str(value or "").strip()
+    m = re.match(r"(?:M\s*)?(\d+)\b", s, re.I)
+    if m:
+        return int(m.group(1)) - 1
+    low = s.lower()
+    hits = [i for i, n in enumerate(names) if low and (low in n.lower() or n.lower() in low)]
+    return hits[0] if len(hits) == 1 else -1
+
+
+def _facet(value) -> str:
+    words = re.findall(r"[a-z]+", str(value or "").lower())
+    return next((FACET_WORDS[w] for w in words if w in FACET_WORDS), "")
+
+
+def _parse_options(form, pages: dict, citekey: str, sig: str, names: list[str], start: int = 0) -> list[dict]:
     from .facts import find_quote
     out, seen = [], set()
-    for it in form.get("items") or []:
+    for it in form if isinstance(form, list) else _candidates(form):
         if not isinstance(it, dict):
             continue
-        m = re.fullmatch(r"\s*M?(\d+)\s*", str(it.get("family") or ""))
-        fam = int(m.group(1)) - 1 if m else -1
-        facet = str(it.get("facet") or "").strip().lower()
+        fam = _family(it.get("family"), names)
+        facet = _facet(it.get("facet"))
         claim = " ".join(str(it.get("claim") or "").split())
         option = " ".join(str(it.get("option") or "").split())[:80]
-        if not (0 <= fam < n_fam) or facet not in FACETS or not claim or not option or claim.lower() in seen:
+        if not (0 <= fam < len(names)) or not facet or not claim or not option or claim.lower() in seen:
             continue
         seen.add(claim.lower())
         quotes = []
@@ -150,38 +205,65 @@ def _parse_options(form: dict, pages: dict, citekey: str, sig: str, n_fam: int, 
 
 def options(project_dir=".", cfg=None, part: int = 0, parts: int = 1) -> dict:
     """Each paper read once more for its own claims about the families' options; kept on the card
-    under the families' fingerprint (`extra_claims`), so only this review's run sees them."""
+    under the families' fingerprint (`extra_claims`), so only this review's run sees them.
+
+    A paper counts as read when it gave items, or when every reply parsed and listed none (it has
+    nothing to say). Otherwise (no JSON, an error, or items all dropped) its replies are kept in
+    work/claims/options_raw/ and it is read again next run: bench 2 (1775) stored 16 papers' empty
+    results as done, with no way to tell why."""
     run = G.Run(project_dir, cfg)
     sig, model = run.extra, run.cfg.extractor
     pc = _project_cfg(run.project)
     T = families(pc)
+    names = [t.name for t in T]
     listing = "\n".join(f"{label(i)}. {t.name}" + (f" — {t.covers}" if t.covers else "") for i, t in enumerate(T))
-    brain, done, total = None, 0, 0
+    rawdir = run.dir / "options_raw"
+    brain, done, total, failed = None, 0, 0, []
     for i, cd in enumerate(run.cards()):
         if i % parts != part:
             continue
         meta = cd.meta() or {}
-        if (meta.get("extra_by") or {}).get(sig) == model:
+        if (meta.get("extra_by") or {}).get(sig) == model and (
+                (meta.get("extra_claims") or {}).get(sig) or (meta.get("extra_none") or {}).get(sig)):
             continue
         brain = brain or G.brain_for(run.cfg, model)
         text, t0 = cd.text(), G.time.time()
         read = G.card_read(text)
         windows = read["windows"] if read["mode"] == "merge" else [read["text"]]
-        pages, items = G.page_texts(text), []
-        for win in windows:
+        pages, items, bad, replies = G.page_texts(text), [], [], []
+        for w, win in enumerate(windows):
             prompt = OPTIONS_PROMPT.format(families=listing, label=meta.get("label") or cd.citekey,
                                            title=meta.get("title") or "", text=win, cap=OPTIONS_MAX)
-            items += _parse_options(G.ask(brain, model, prompt, OPTIONS_SYS), pages, cd.citekey, sig,
-                                    len(T), start=len(items))
+            raw: list = []
+            G.ask(brain, model, prompt, OPTIONS_SYS, raw=raw)
+            value = _json_any(raw[-1]) if raw else None
+            cands = _candidates(value)
+            got = _parse_options(cands, pages, cd.citekey, sig, names, start=len(items))
+            items += got
+            replies.append(f"=== window {w + 1} of {len(windows)}: {len(cands)} candidates, "
+                           f"{len(got)} kept ===\n" + "\n--- retry ---\n".join(map(str, raw)))
+            if value is None or (cands and not got):
+                bad.append(f"window {w + 1}: " + ("no JSON in the reply" if value is None
+                                                   else f"all {len(cands)} items dropped"))
         meta = cd.meta() or {}                     # re-read: another worker may have written it
         meta.setdefault("extra_claims", {})[sig] = items[:OPTIONS_MAX * len(windows)]
-        meta.setdefault("extra_by", {})[sig] = model
+        who = meta.get("label") or cd.citekey
+        if items or not bad:
+            meta.setdefault("extra_by", {})[sig] = model
+            if not items:
+                meta.setdefault("extra_none", {})[sig] = True
+        else:
+            (meta.get("extra_by") or {}).pop(sig, None)
+            rawdir.mkdir(parents=True, exist_ok=True)
+            (rawdir / f"{cd.citekey}.txt").write_text("\n\n".join(replies), encoding="utf-8")
+            failed.append(cd.citekey)
         cd.write_meta(meta)
         done, total = done + 1, total + len(items)
-        G._say(f"cards options: {meta.get('label') or cd.citekey} — {len(items)} items in "
-               f"{G.time.time() - t0:.0f}s")
-    G._say(f"cards options: {done} papers read this run, {total} items")
-    return {"papers": done, "items": total}
+        why = f" ({'; '.join(bad)}; replies in options_raw/{cd.citekey}.txt, read again next run)" if bad and not items else ""
+        G._say(f"cards options: {who} — {len(items)} items in {G.time.time() - t0:.0f}s{why}")
+    G._say(f"cards options: {done} papers read this run, {total} items"
+           + (f"; {len(failed)} gave nothing usable: {', '.join(failed)}" if failed else ""))
+    return {"papers": done, "items": total, "failed": failed}
 
 
 def _project_cfg(project_dir):

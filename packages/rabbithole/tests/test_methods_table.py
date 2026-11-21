@@ -225,3 +225,50 @@ def test_a_methods_review_keeps_its_own_verdicts(mrun):
     meth = mrun.card("alpha2020")
     assert meth.extra and meth._step_fp("verdict", None).name == f"verdict_x{meth.extra}.json"
     assert lit._step_fp("verdict", None).name == "verdict.json"
+
+
+def test_options_read_the_reply_in_any_shape_and_retry_a_paper_that_gave_nothing(mrun, monkeypatch):
+    item = OPTS["alpha2020"][0]
+    shapes = iter([
+        "I could not do this.", "I could not do this.",        # no JSON, twice (ask's own retry)
+        json.dumps({"M1: Grants and the like": [{k: v for k, v in item.items() if k != "family"}]}),
+    ])
+    calls = []
+
+    class OptBrain(MethodsBrain):
+        def coordinator(self, prompt, system="", think=True, num_ctx=16384):
+            if system == MT.OPTIONS_SYS:
+                ck = "alpha2020" if "Alpha" in prompt else "beta2021"
+                calls.append(ck)
+                if ck == "beta2021":
+                    return json.dumps({"items": []})                               # nothing to say
+                return next(shapes, "still nothing")
+            return super().coordinator(prompt, system, think, num_ctx)
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: OptBrain())
+    first = MT.options(mrun.project, cfg=mrun.cfg)
+    assert first["failed"] == ["alpha2020"]
+    raw = mrun.dir / "options_raw" / "alpha2020.txt"
+    assert "I could not do this." in raw.read_text()
+    assert sig_of(mrun, "alpha2020", "extra_by") is None                # not marked as read
+    assert sig_of(mrun, "beta2021", "extra_none") is True                # an empty list is an answer
+    calls.clear()
+    second = MT.options(mrun.project, cfg=mrun.cfg)
+    assert calls.count("alpha2020") >= 1 and "beta2021" not in calls
+    assert second["failed"] == [] and second["items"] == 1
+    [c] = mrun.card("alpha2020").meta()["extra_claims"][mrun.extra]
+    assert c["family"] == 0 and c["facet"] == "problem"
+
+
+def sig_of(run, ck, key):
+    return (run.card(ck).meta().get(key) or {}).get(run.extra)
+
+
+def test_option_families_and_facets_are_read_loosely():
+    names = ["Sequence dissimilarity", "Clustering sequences"]
+    assert MT._family("M2: Clustering sequences", names) == 1
+    assert MT._family("M1.", names) == 0 and MT._family("2", names) == 1
+    assert MT._family("clustering sequences", names) == 1 and MT._family("bootstrap", names) == -1
+    assert MT._facet("What it is") == "what" and MT._facet("Works when") == "when"
+    assert MT._facet("Problems") == "problem" and MT._facet("opinion") == ""
+    nested = {"families": [{"family": "M2", "items": [{"claim": "c", "option": "o", "facet": "fix"}]}]}
+    assert MT._candidates(nested) == [{"claim": "c", "option": "o", "facet": "fix", "family": "M2"}]

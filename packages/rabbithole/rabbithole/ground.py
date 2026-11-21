@@ -81,15 +81,23 @@ def brain_for(cfg: C.CardsConfig, model: str):
     return Brain(rhconfig.BrainConfig(coordinator_model=model), gc)
 
 
-def ask(brain, model: str, prompt: str, system: str, ctx: int | None = None) -> dict:
-    """One model call; an empty or malformed reply is asked once more (X3: gemma returned {})."""
+def ask(brain, model: str, prompt: str, system: str, ctx: int | None = None,
+        raw: list | None = None) -> dict:
+    """One model call; an empty or malformed reply is asked once more (X3: gemma returned {}).
+    `raw`, when given, collects each reply's text (or the error), for a caller that must say why
+    a reply gave it nothing."""
     form: dict = {}
     for _ in range(2):
         try:
             kw = {"num_ctx": ctx} if ctx else {}
-            form = _obj(brain.coordinator(prompt, system, think=_think(model), **kw))
+            reply = brain.coordinator(prompt, system, think=_think(model), **kw)
+            if raw is not None:
+                raw.append(reply)
+            form = _obj(reply)
         except Exception as e:  # noqa: BLE001
             form = {"error": f"{type(e).__name__}: {e}"}
+            if raw is not None:
+                raw.append(form["error"])
         if form and "error" not in form:
             return form
     return form
