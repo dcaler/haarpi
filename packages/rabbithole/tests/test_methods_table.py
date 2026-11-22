@@ -272,3 +272,33 @@ def test_option_families_and_facets_are_read_loosely():
     assert MT._facet("Problems") == "problem" and MT._facet("opinion") == ""
     nested = {"families": [{"family": "M2", "items": [{"claim": "c", "option": "o", "facet": "fix"}]}]}
     assert MT._candidates(nested) == [{"claim": "c", "option": "o", "facet": "fix", "family": "M2"}]
+
+
+def test_items_written_as_objects_one_after_another_are_all_read():
+    raw = 'Here are the items:\n{"family": "M1", "claim": "a"}\n{"family": "M2", "claim": "b"},\n```json\n{"family": "M1", "claim": "c"}\n```'
+    assert [c["claim"] for c in MT._candidates(MT._json_values(raw))] == ["a", "b", "c"]
+    assert MT._json_values("no json { here") == []
+
+
+def test_a_re_read_numbers_its_items_afresh_and_every_reply_is_kept(mrun, monkeypatch):
+    item = OPTS["alpha2020"][0]
+    second = {**item, "claim": "Larger firms receive more public money than small firms everywhere."}
+    replies = iter([json.dumps(item), json.dumps(item) + "\n" + json.dumps(second)])
+
+    class OptBrain(MethodsBrain):
+        def coordinator(self, prompt, system="", think=True, num_ctx=16384):
+            if system == MT.OPTIONS_SYS:
+                return next(replies) if "Alpha" in prompt else json.dumps({"items": []})
+            return super().coordinator(prompt, system, think, num_ctx)
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: OptBrain())
+    MT.options(mrun.project, cfg=mrun.cfg)
+    sig = mrun.extra
+    cd = mrun.card("alpha2020")
+    assert [c["id"] for c in cd.meta()["extra_claims"][sig]] == [f"alpha2020#{sig}.1"]
+    assert (mrun.dir / "options_raw" / "alpha2020.txt").exists()        # kept though it gave items
+    meta = cd.meta()
+    meta["extra_by"].pop(sig)                                           # marked for a re-read
+    cd.write_meta(meta)
+    MT.options(mrun.project, cfg=mrun.cfg)
+    ids = [c["id"] for c in cd.meta()["extra_claims"][sig]]
+    assert ids == [f"alpha2020#{sig}.2", f"alpha2020#{sig}.3"]           # no id reused

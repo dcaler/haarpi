@@ -130,16 +130,21 @@ FACET_WORDS = {"what": "what", "how": "what", "definition": "what", "when": "whe
                "software": "software", "implementation": "software", "package": "software"}
 
 
-def _json_any(raw: str):
-    """The reply's first complete JSON value, an object or a list, or None."""
+def _json_values(raw: str) -> list:
+    """Every top-level JSON value in the reply, in order. llama3.3 often writes its items as
+    objects one after another with no list around them; reading only the first kept one item
+    a paper (bench 2b: ten papers) and, before 1c0af64, none."""
     text = re.sub(r"```(?:json)?", "", raw or "")
-    dec = json.JSONDecoder()
-    for m in re.finditer(r"[\[{]", text):
+    dec, out, i = json.JSONDecoder(), [], 0
+    while (m := re.compile(r"[\[{]").search(text, i)):
         try:
-            return dec.raw_decode(text, m.start())[0]
+            v, end = dec.raw_decode(text, m.start())
         except json.JSONDecodeError:
+            i = m.start() + 1
             continue
-    return None
+        out.append(v)
+        i = end
+    return out
 
 
 def _candidates(v, family=None) -> list[dict]:
@@ -208,9 +213,9 @@ def options(project_dir=".", cfg=None, part: int = 0, parts: int = 1) -> dict:
     under the families' fingerprint (`extra_claims`), so only this review's run sees them.
 
     A paper counts as read when it gave items, or when every reply parsed and listed none (it has
-    nothing to say). Otherwise (no JSON, an error, or items all dropped) its replies are kept in
-    work/claims/options_raw/ and it is read again next run: bench 2 (1775) stored 16 papers' empty
-    results as done, with no way to tell why."""
+    nothing to say). Otherwise (no JSON, an error, or items all dropped) it is read again next run:
+    bench 2 (1775) stored 16 papers' empty results as done, with no way to tell why. Every reply
+    is kept in work/claims/options_raw/<citekey>.txt."""
     run = G.Run(project_dir, cfg)
     sig, model = run.extra, run.cfg.extractor
     pc = _project_cfg(run.project)
@@ -231,22 +236,30 @@ def options(project_dir=".", cfg=None, part: int = 0, parts: int = 1) -> dict:
         read = G.card_read(text)
         windows = read["windows"] if read["mode"] == "merge" else [read["text"]]
         pages, items, bad, replies = G.page_texts(text), [], [], []
+        # a re-read numbers its items after every id this paper has used: the steps cache their
+        # answers by claim id, so a reused id would inherit another claim's verdicts
+        used = [int(m.group(1)) for x in (meta.get("extra_claims") or {}).get(sig) or []
+                if (m := re.search(r"\.(\d+)$", str(x.get("id") or "")))]
+        seq = max([(meta.get("extra_seq") or {}).get(sig) or 0, *used])
         for w, win in enumerate(windows):
             prompt = OPTIONS_PROMPT.format(families=listing, label=meta.get("label") or cd.citekey,
                                            title=meta.get("title") or "", text=win, cap=OPTIONS_MAX)
             raw: list = []
             G.ask(brain, model, prompt, OPTIONS_SYS, raw=raw)
-            value = _json_any(raw[-1]) if raw else None
-            cands = _candidates(value)
-            got = _parse_options(cands, pages, cd.citekey, sig, names, start=len(items))
+            values = _json_values(raw[-1]) if raw else []
+            cands = _candidates(values)
+            got = _parse_options(cands, pages, cd.citekey, sig, names, start=seq + len(items))
             items += got
             replies.append(f"=== window {w + 1} of {len(windows)}: {len(cands)} candidates, "
                            f"{len(got)} kept ===\n" + "\n--- retry ---\n".join(map(str, raw)))
-            if value is None or (cands and not got):
-                bad.append(f"window {w + 1}: " + ("no JSON in the reply" if value is None
+            if not values or (cands and not got):
+                bad.append(f"window {w + 1}: " + ("no JSON in the reply" if not values
                                                    else f"all {len(cands)} items dropped"))
         meta = cd.meta() or {}                     # re-read: another worker may have written it
         meta.setdefault("extra_claims", {})[sig] = items[:OPTIONS_MAX * len(windows)]
+        meta.setdefault("extra_seq", {})[sig] = seq + len(items)
+        rawdir.mkdir(parents=True, exist_ok=True)               # every reply kept: a parser fix
+        (rawdir / f"{cd.citekey}.txt").write_text("\n\n".join(replies), encoding="utf-8")  # re-reads it
         who = meta.get("label") or cd.citekey
         if items or not bad:
             meta.setdefault("extra_by", {})[sig] = model
@@ -254,8 +267,6 @@ def options(project_dir=".", cfg=None, part: int = 0, parts: int = 1) -> dict:
                 meta.setdefault("extra_none", {})[sig] = True
         else:
             (meta.get("extra_by") or {}).pop(sig, None)
-            rawdir.mkdir(parents=True, exist_ok=True)
-            (rawdir / f"{cd.citekey}.txt").write_text("\n\n".join(replies), encoding="utf-8")
             failed.append(cd.citekey)
         cd.write_meta(meta)
         done, total = done + 1, total + len(items)
