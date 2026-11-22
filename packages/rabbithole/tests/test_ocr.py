@@ -275,17 +275,68 @@ def test_a_failure_from_an_older_check_is_tried_again_but_text_is_not(tmp_path):
     assert O.sweep(t, ["K2"], ocr=_never, say=lambda *_: None) == {"known": 1}
 
 
-def test_a_garbled_text_layer_is_flagged_not_passed(tmp_path):
-    d = fitz.open()
-    for i in range(3):
-        sym = "#$%&'()*+,-./:;<=>?@[]^_{|}~"
+def make_garbled(path, pages=3):
+    """Pages that look like words (an image) over a text layer of symbols: a font with no
+    glyph-to-letter map, as in Tibshirani, Walther & Hastie 2001."""
+    sym = "#$%&'()*+,-./:;<=>?@[]^_{|}~"
+    d = fitz.open(make_scan(path.with_suffix(".scan.pdf"), pages=pages))
+    for i, pg in enumerate(d):
         junk = " ".join(sym[(k * 7 + i * 3) % len(sym)] + sym[(k * 5 + i) % len(sym)] + str(k % 10) for k in range(400))
-        d.new_page().insert_textbox(fitz.Rect(50, 50, 545, 790), junk, fontsize=10)
-    d.save(tmp_path / "g.pdf")
-    z = FakeZotero((tmp_path / "g.pdf").read_bytes())
+        pg.insert_textbox(fitz.Rect(50, 50, 545, 790), junk, fontsize=10, render_mode=3)
+    d.save(path)
+    return path
+
+
+def reocr(src, dst):
+    """What a forced OCR does: every page re-rendered as an image, with a new text layer."""
+    doc, out = fitz.open(src), fitz.open()
+    for i, pg in enumerate(doc):
+        np_ = out.new_page(width=pg.rect.width, height=pg.rect.height)
+        np_.insert_image(np_.rect, stream=pg.get_pixmap(dpi=100).tobytes("png"))
+        np_.insert_textbox(np_.rect, f"Page {i} of the paper. " + _page_words(i), fontsize=11, render_mode=3)
+    out.save(dst)
+
+
+def test_a_garbled_text_layer_is_force_ocred_and_replaced_with_a_backup(tmp_path):
+    g = make_garbled(tmp_path / "g.pdf")
+    assert O.word_share(g) < O.WORD_SHARE_MIN and not O.needs_ocr(O.page_text_lengths(g))
+    z = FakeZotero(g.read_bytes())
     said = []
-    assert O.sweep(z, ["K1"], ocr=_never, say=said.append) == {"garbled": 1}
+    assert O.sweep(z, ["K1"], ocr=_never, force=reocr, say=said.append) == {"forced": 1}
+    assert len(z.uploads) == 1 and "re-rendered" in said[0]
+    assert list((tmp_path / "bak").glob("*.pdf"))
+    (tmp_path / "n.pdf").write_bytes(z.data)
+    assert O.word_share(tmp_path / "n.pdf") > 0.5
+    assert O.sweep(z, ["K1"], ocr=_never, force=_never, say=said.append) == {"known": 1}   # never twice
+
+
+def test_a_forced_ocr_that_still_reads_as_symbols_is_not_uploaded(tmp_path):
+    z = FakeZotero(make_garbled(tmp_path / "g.pdf").read_bytes())
+    said = []
+    copy = lambda src, dst: dst.write_bytes(src.read_bytes())               # noqa: E731
+    assert O.sweep(z, ["K1"], ocr=_never, force=copy, say=said.append) == {"garbled": 1}
     assert z.uploads == [] and "fetch another copy" in said[0]
-    t = tmp_path / "t.pdf"
-    add_text_layer(make_scan(tmp_path / "s.pdf"), t)
-    assert O.word_share(t) > 0.5
+
+
+def test_a_forced_ocr_that_drops_a_page_is_refused(tmp_path):
+    z = FakeZotero(make_garbled(tmp_path / "g.pdf").read_bytes())
+    def short(src, dst):
+        reocr(src, dst)
+        d = fitz.open(dst); d.delete_page(0); d.saveIncr()
+    assert O.sweep(z, ["K1"], ocr=_never, force=short, say=lambda *_: None) == {"refused": 1}
+    assert z.uploads == []
+
+
+def test_force_is_used_only_for_a_garbled_layer():
+    assert O.MODE_GARBLED == "--force-ocr" and O.MODE_GARBLED in O.FORBIDDEN
+    assert O.MODE_EMPTY != O.MODE_GARBLED and O.MODE_STAMPED != O.MODE_GARBLED
+
+
+@pytest.mark.skipif(not O.available(), reason="ocrmypdf not installed")
+def test_the_real_forced_ocr_turns_a_garbled_layer_into_words(tmp_path):
+    g = make_garbled(tmp_path / "g.pdf", pages=1)
+    out = tmp_path / "o.pdf"
+    O.run_ocrmypdf_force(g, out)
+    assert O.pages_kept(O.fingerprint(g), O.fingerprint(out)) == []
+    assert O.word_share(out) >= O.WORD_SHARE_MIN
+    assert "resampling" in fitz.open(out)[0].get_text().lower()

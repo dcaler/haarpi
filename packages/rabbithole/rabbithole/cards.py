@@ -113,6 +113,19 @@ class Card:
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "text.txt").write_text(text, encoding="utf-8")
 
+    def supersede(self, why: str) -> Path:
+        """Move every file of this card into superseded_<stamp>/ (kept, not deleted), so the
+        card is made afresh: a card made from a garbled text layer has claims and verdicts that
+        mean nothing once the paper's text reads as words."""
+        import time
+        dest = self.dir / f"superseded_{time.strftime('%y%m%d_%H%M%S')}"
+        dest.mkdir(parents=True, exist_ok=True)
+        for fp in list(self.dir.iterdir()):
+            if fp.is_file():
+                fp.rename(dest / fp.name)
+        (dest / "WHY.txt").write_text(why + "\n", encoding="utf-8")
+        return dest
+
     def claims(self) -> list[dict]:
         m = self.meta() or {}
         extra = ((m.get("extra_claims") or {}).get(self.extra) or []) if self.extra else []

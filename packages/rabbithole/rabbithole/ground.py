@@ -186,6 +186,11 @@ def need(project_dir=".", cfg=None) -> dict:
     return out
 
 
+def _garbled(text: str) -> bool:
+    from .ocr import WORD_SHARE_MIN, text_word_share
+    return text_word_share(text) < WORD_SHARE_MIN
+
+
 def init(project_dir=".", cfg=None) -> Run:
     """Each paper in the built corpus with text gets a card directory (an existing card is left
     as it is). Writes the run's paper list: the papers every later step works on."""
@@ -196,7 +201,7 @@ def init(project_dir=".", cfg=None) -> Run:
     run = Run(project_dir, cfg)
     gc = rhconfig.load_global()
     recs = json.loads(Path(run.paths.corpus_json).read_text(encoding="utf-8"))
-    keys, skipped, new = [], [], 0
+    keys, skipped, new, remade = [], [], 0, []
     for d in recs:
         c = Candidate.from_dict(d)
         ck = d.get("citekey") or ""
@@ -204,11 +209,25 @@ def init(project_dir=".", cfg=None) -> Run:
             skipped.append({"label": c.author_year(), "why": "no citekey"})
             continue
         cd = run.card(ck)
+        full = None
         if cd.meta() and cd.text():
-            keys.append(ck)
-            continue
+            if not _garbled(cd.text()):
+                keys.append(ck)
+                continue
+            # made from a garbled text layer: remade once the paper's text reads as words (the
+            # PDF force-OCR'd in collect, or another copy fetched); kept as it is otherwise
+            try:
+                full = _paper_text(c)
+            except Exception:  # noqa: BLE001
+                full = ""
+            if len(full or "") < MIN_TEXT or _garbled(full):
+                keys.append(ck)
+                continue
+            old = cd.supersede("its text was a garbled text layer; the paper now reads as words")
+            remade.append(ck)
+            _say(f"cards init: {c.author_year()} remade (its old text was garbled; kept in {old.name})")
         try:
-            full = _paper_text(c)
+            full = full if full is not None else _paper_text(c)
         except Exception as e:  # noqa: BLE001
             full, why = "", f"{type(e).__name__}: {e}"
         else:

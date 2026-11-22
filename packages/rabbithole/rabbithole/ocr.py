@@ -14,6 +14,11 @@ ONLY ADDS. The OCR'd file must be the original plus an invisible text layer, not
     or --redo-ocr for a scan whose only text is a stamp on every page (see MODE_STAMPED), and
     never --deskew / --clean / --rotate-pages / --force-ocr (which would rasterise the page);
     a file that already reads as text is never offered to the OCR at all;
+  * THE ONE EXCEPTION (the user, 2026-11-22): a text layer that is garbage as a whole (fewer
+    than WORD_SHARE_MIN of its tokens are words: a font with no glyph-to-letter map, as in
+    Tibshirani, Walther & Hastie 2001) is replaced with --force-ocr, which re-renders every page
+    as an image under a new text layer. Only the page count, sizes and annotations are compared,
+    the new text must read as words, and the original is backed up as always;
   * before anything is uploaded the two files are compared: the same pages, each the same size,
     every embedded image the same pixel for pixel (its decoded data, size, depth and colour
     space), the same annotations. A lossless re-compression passes (ocrmypdf deflates an image
@@ -40,12 +45,14 @@ from . import pdfs
 PAGE_MIN_CHARS = 100        # a page with fewer characters of text counts as having none
 NEEDS_SHARE = 0.5           # OCR when more than half the pages have none
 STAMP_SHARE = 0.6           # a line on this share of the pages is a stamp, not the paper's text
-CHECK_VERSION = 3           # bump when the check or the OCR changes; what an older one decided is
+CHECK_VERSION = 5           # bump when the check or the OCR changes; what an older one decided is
                             # checked again, except a file it replaced or ocrmypdf made, and a
                             # "text" verdict since TEXT_SINCE (that check has not changed)
                             # 2 (2026-11-20): stamps ignored
                             # 3 (2026-11-20): only pages without text OCR'd (Zahra & George failed)
                             # 4 (2026-11-20): a garbled text layer is flagged (Tibshirani 2001)
+                            #   (the constant stayed at 3, so every "text" file was re-checked)
+                            # 5 (2026-11-22): a garbled text layer is force-OCR'd
 TEXT_SINCE = 4
 WORD_SHARE_MIN = 0.2        # a text layer with fewer real words than this is garbled: DigiPros'
                             # papers read 0.39-0.51 (maths included); Tibshirani 2001 read 0.00
@@ -58,6 +65,7 @@ OCR_ARGS = ("--output-type", "pdf", "--optimize", "0", "-l", "eng", "--quiet")
 # offered to it again (md5 record and Producer).
 MODE_EMPTY, MODE_STAMPED = "--skip-text", "--redo-ocr"
 FORBIDDEN = ("--force-ocr", "--deskew", "--clean", "--clean-final", "--rotate-pages")
+MODE_GARBLED = "--force-ocr"   # garbled layers only: see THE ONE EXCEPTION above
 TIMEOUT = 1800
 RECORDS = pdfs.CACHE_ROOT / "ocr"
 BACKUPS = pdfs.CACHE_ROOT / "ocr_originals"
@@ -93,9 +101,13 @@ def word_share(path: Path) -> float:
     """The share of the text's tokens that are plain words. A font with no map from glyphs to
     letters renders perfectly and extracts as symbols (Tibshirani, Walther & Hastie 2001)."""
     import fitz
-    import re
     with fitz.open(path) as doc:
-        toks = " ".join(p.get_text() or "" for p in doc).split()
+        return text_word_share(" ".join(p.get_text() or "" for p in doc))
+
+
+def text_word_share(text: str) -> float:
+    import re
+    toks = (text or "").split()
     words = [w for w in toks if re.fullmatch(r"[A-Za-z][a-z]{2,}[.,;:]?", w)]
     return len(words) / len(toks) if toks else 0.0
 
@@ -169,6 +181,20 @@ def run_ocrmypdf(src: Path, dst: Path) -> None:
         raise RuntimeError(f"ocrmypdf exit {r.returncode}: {(r.stderr or '').strip()[-300:]}")
 
 
+def run_ocrmypdf_force(src: Path, dst: Path) -> None:
+    """A text layer that is garbage as a whole: every page re-rendered and read again."""
+    args = ["ocrmypdf", *OCR_ARGS, MODE_GARBLED, str(src), str(dst)]
+    assert not set(args) & (set(FORBIDDEN) - {MODE_GARBLED})
+    r = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        raise RuntimeError(f"ocrmypdf exit {r.returncode}: {(r.stderr or '').strip()[-300:]}")
+
+
+def pages_kept(before: list[dict], after: list[dict]) -> list[str]:
+    """For a forced OCR, whose images change by design: the same pages, sizes and annotations."""
+    return only_added([{**p, "images": []} for p in before], [{**p, "images": []} for p in after])
+
+
 def available() -> bool:
     return shutil.which("ocrmypdf") is not None
 
@@ -189,17 +215,17 @@ def save_record(att_key: str, rec: dict) -> None:
     _record_fp(att_key).write_text(json.dumps(rec, indent=1), encoding="utf-8")
 
 
-def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
+def process(zc, att: dict, *, ocr=run_ocrmypdf, force=run_ocrmypdf_force, label: str = "") -> str:
     """Check one Zotero PDF attachment and, if it is a scan, replace it with the OCR'd file.
 
     Returns what happened: known (this md5 was seen before), text (has a text layer), garbled
-    (a text layer of symbols, not words: named so the person fetches another copy),
-    already (ocrmypdf made it), replaced, thin (OCR found little text: not uploaded),
+    (a text layer of symbols whose forced OCR still read as no words: not uploaded),
+    forced (a garbled text layer replaced by a forced OCR), already (ocrmypdf made it), replaced, thin (OCR found little text: not uploaded),
     refused (the OCR changed more than text: not uploaded), failed (download, OCR or upload)."""
     key, cur = att["key"], att.get("md5") or ""
     rec = load_record(key)
     v, verdict = rec.get("v") or 1, rec.get("verdict")
-    current = (v == CHECK_VERSION or verdict in ("replaced", "already")
+    current = (v == CHECK_VERSION or verdict in ("replaced", "forced", "already")
                or (verdict == "text" and v >= TEXT_SINCE))
     if cur and cur in (rec.get("seen") or []) and current:
         return "known"
@@ -221,21 +247,24 @@ def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
         try:
             if "ocrmypdf" in producer(src).lower():
                 return done("already")
+            forced = False
             if not needs_ocr(page_text_lengths(src)):
                 share = word_share(src)
-                if share < WORD_SHARE_MIN:
-                    # OCR would have to raster every page to replace it, which is not "only adds"
-                    return done("garbled", why=f"text layer is {share:.0%} words: fetch another copy")
-                return done("text")
+                if share >= WORD_SHARE_MIN:
+                    return done("text")
+                forced = True                       # garbage as a whole: THE ONE EXCEPTION
             before = fingerprint(src)
-            ocr(src, dst)
-            problems = only_added(before, fingerprint(dst))
+            (force if forced else ocr)(src, dst)
+            problems = (pages_kept if forced else only_added)(before, fingerprint(dst))
         except Exception as e:  # noqa: BLE001
             return done("failed", why=f"{type(e).__name__}: {e}"[:300])
         if problems:
             return done("refused", why="; ".join(problems[:5]))
         if needs_ocr(page_text_lengths(dst)):
             return done("thin", why="OCR found little text")
+        if forced and (after := word_share(dst)) < WORD_SHARE_MIN:
+            return done("garbled", why=f"text layer is {share:.0%} words and a forced OCR read "
+                                       f"{after:.0%}: fetch another copy")
         new = dst.read_bytes()
         BACKUPS.mkdir(parents=True, exist_ok=True)
         (BACKUPS / f"{key}_{cur or md5(data)}.pdf").write_bytes(data)
@@ -246,10 +275,13 @@ def process(zc, att: dict, *, ocr=run_ocrmypdf, label: str = "") -> str:
             save_record(key, {**rec, "verdict": "failed", "why": f"upload: {type(e).__name__}: {e}"[:300],
                               "when": time.strftime("%Y-%m-%d %H:%M")})
             return "failed"
+        if forced:
+            return done("forced", why=f"text layer was {share:.0%} words; every page re-rendered and OCR'd",
+                        produced=md5(new), also=[md5(new)], original_backup=str(BACKUPS))
         return done("replaced", produced=md5(new), also=[md5(new)], original_backup=str(BACKUPS))
 
 
-def sweep(zc, item_keys: list[str], *, ocr=run_ocrmypdf, say=print) -> dict:
+def sweep(zc, item_keys: list[str], *, ocr=run_ocrmypdf, force=run_ocrmypdf_force, say=print) -> dict:
     """Every item's PDF, checked once per Zotero md5; scans OCR'd and replaced in Zotero."""
     counts: dict[str, int] = {}
     for ik in item_keys:
@@ -260,9 +292,9 @@ def sweep(zc, item_keys: list[str], *, ocr=run_ocrmypdf, say=print) -> dict:
         if not att:
             continue
         t0 = time.monotonic()
-        v = process(zc, att, ocr=ocr)
+        v = process(zc, att, ocr=ocr, force=force)
         counts[v] = counts.get(v, 0) + 1
-        if v not in ("known", "text", "already"):           # garbled is named: the person fetches it
+        if v not in ("known", "text", "already"):           # forced and garbled are named
             why = load_record(att["key"]).get("why")
             say(f"    [ocr] {ik}: {v}{f' ({why})' if why else ''}, {time.monotonic() - t0:.0f}s")
     return counts

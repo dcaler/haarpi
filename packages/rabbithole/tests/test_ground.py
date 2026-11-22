@@ -9,6 +9,7 @@ saved answers: close reproduces 395 of 896 confirmed on 153 of 191 papers, stage
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import re
 
 import pytest
@@ -289,3 +290,27 @@ def test_a_judgment_lapses_when_the_claim_is_re_extracted_differently(run, tmp_p
     _all_steps(run)
     run.dump("judged", {"alpha2020#1": {"claim": "Something else entirely.", "wrong": True}})
     assert RG.judged_ids(run, RG.verdicts(run)) == set()
+
+
+def test_init_remakes_a_card_made_from_a_garbled_text_layer_once_the_text_reads_as_words(run):
+    from rabbithole import config as rhconfig
+    words = ("The gap statistic compares the change in within-cluster dispersion with that "
+             "expected under a reference null distribution. ") * 60
+    junk = " ".join("#$%&'()*+"[k % 9] + str(k % 7) for k in range(3000))
+    recs = [{"key": "K1", "citekey": "tib2001", "title": "Estimating the number of clusters",
+             "fulltext": junk, "authors": []}]
+    fp = Path(rhconfig.project_paths(run.project).corpus_json)
+    fp.write_text(json.dumps(recs))
+    G.init(run.project, cfg=run.cfg)
+    cd = run.card("tib2001")
+    assert G._garbled(cd.text())
+    cd.write_step("verdict", {"claims": {"tib2001#1": {"confirmed": False}}})
+    G.init(run.project, cfg=run.cfg)                       # still garbled: left as it is
+    assert G._garbled(cd.text()) and cd.step("verdict")
+    recs[0]["fulltext"] = words
+    fp.write_text(json.dumps(recs))
+    G.init(run.project, cfg=run.cfg)
+    assert not G._garbled(cd.text()) and not cd.step("verdict")
+    [old] = list(cd.dir.glob("superseded_*"))
+    assert (old / "verdict.json").exists() and (old / "text.txt").exists()
+    assert "tib2001" in run.load("papers")["citekeys"]
