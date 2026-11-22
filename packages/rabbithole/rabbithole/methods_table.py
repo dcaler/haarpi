@@ -134,7 +134,7 @@ def _json_values(raw: str) -> list:
     """Every top-level JSON value in the reply, in order. llama3.3 often writes its items as
     objects one after another with no list around them; reading only the first kept one item
     a paper (bench 2b: ten papers) and, before 1c0af64, none."""
-    text = re.sub(r"```(?:json)?", "", raw or "")
+    text = G._no_trailing_commas(re.sub(r"```(?:json)?", "", raw or ""))
     dec, out, i = json.JSONDecoder(), [], 0
     while (m := re.compile(r"[\[{]").search(text, i)):
         try:

@@ -59,9 +59,39 @@ def _think(model: str) -> bool:
     return model.startswith("gpt-oss")
 
 
+def _no_trailing_commas(text: str) -> str:
+    """Drop a comma that stands just before a closing ] or }, outside any string: the model's
+    commonest slip (bench 2c: 6 of 10 options replies), which makes the whole reply invalid. A
+    comma inside a string, a quoted passage included, is never touched."""
+    out, i, n, in_str = [], 0, len(text), False
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 1
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+            out.append(ch)
+        elif ch == ",":
+            j = i + 1
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j >= n or text[j] not in "]}":
+                out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _obj(raw: str) -> dict:
-    """The reply's first complete JSON object, or {}."""
-    text = re.sub(r"```(?:json)?", "", raw or "")
+    """The reply's first complete JSON object, or {}. A comma left before a closing bracket is
+    forgiven: without that, a reply of ten good claims read as its first claim's object alone."""
+    text = _no_trailing_commas(re.sub(r"```(?:json)?", "", raw or ""))
     dec, i = json.JSONDecoder(), 0
     while (i := text.find("{", i)) != -1:
         try:

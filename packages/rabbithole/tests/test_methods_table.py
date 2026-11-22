@@ -313,3 +313,8 @@ def test_own_skips_a_located_item_whose_claim_was_replaced(mrun):
     cd.write_step("located", loc)
     for m in mrun.cfg.verifiers:
         G.own(mrun.project, m, cfg=mrun.cfg)                             # no StopIteration
+
+
+def test_an_options_reply_with_a_stray_comma_keeps_every_item():
+    raw = '{"items": [\n{"family": "M1", "claim": "a"},\n{"family": "M2", "claim": "b"},\n]}'
+    assert [c["claim"] for c in MT._candidates(MT._json_values(raw))] == ["a", "b"]

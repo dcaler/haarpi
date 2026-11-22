@@ -314,3 +314,12 @@ def test_init_remakes_a_card_made_from_a_garbled_text_layer_once_the_text_reads_
     [old] = list(cd.dir.glob("superseded_*"))
     assert (old / "verdict.json").exists() and (old / "text.txt").exists()
     assert "tib2001" in run.load("papers")["citekeys"]
+
+
+def test_a_comma_before_a_closing_bracket_is_forgiven_but_never_inside_a_string():
+    raw = '{"count": 2, "contributions": [{"claim": "a, ]", "quotes": [{"text": "x ,}", "page": 1},]},\n {"claim": "b"},\n]}'
+    got = G._obj(raw)
+    assert [c["claim"] for c in got["contributions"]] == ["a, ]", "b"]
+    assert got["contributions"][0]["quotes"][0]["text"] == "x ,}"
+    assert G._obj('{"a": "say \\"hi\\", ]"}') == {"a": 'say "hi", ]'}
+    assert G._obj("nothing") == {}
