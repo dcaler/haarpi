@@ -302,3 +302,14 @@ def test_a_re_read_numbers_its_items_afresh_and_every_reply_is_kept(mrun, monkey
     MT.options(mrun.project, cfg=mrun.cfg)
     ids = [c["id"] for c in cd.meta()["extra_claims"][sig]]
     assert ids == [f"alpha2020#{sig}.2", f"alpha2020#{sig}.3"]           # no id reused
+
+
+def test_own_skips_a_located_item_whose_claim_was_replaced(mrun):
+    tg._all_steps(mrun)
+    cd = mrun.card("alpha2020")
+    loc = cd.step("located")
+    some = next(iter(loc.get("own_items") or {}))
+    loc["own_items"]["alpha2020#gone.1"] = loc["own_items"][some]       # a replaced item's passage
+    cd.write_step("located", loc)
+    for m in mrun.cfg.verifiers:
+        G.own(mrun.project, m, cfg=mrun.cfg)                             # no StopIteration

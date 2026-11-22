@@ -698,8 +698,10 @@ def own(project_dir=".", model: str = "", cfg=None) -> None:
     kinds = run.kinds()
     can = run.load("canaries").get("cited") or {}
     can_ans = run.load("canary_own", model)
+    # only the card's current claims: a re-read options pass replaces a paper's items, and
+    # located.json keeps the old ids' passages (1836/1837 stopped on one)
     real = [f"{cd.citekey}\t{cid}" for cd in run.cards()
-            for cid in sorted(cd.step("located").get("own_items") or {})]
+            for cid in sorted(set(cd.step("located").get("own_items") or {}) & {c["id"] for c in cd.claims()})]
     answers, metas, texts, dirty = {}, {}, {}, set()
     brain, n = None, 0
     for item in _queue(real, list(can)):
