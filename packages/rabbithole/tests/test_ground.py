@@ -354,6 +354,8 @@ def test_an_answer_the_reader_could_not_read_is_asked_once_more_and_a_real_non_a
     Path(run.paths.corpus_json).write_text(json.dumps([{"citekey": k} for k in PAPERS]))
     need = G.need(run.project, cfg=run.cfg)
     assert need["reread"][m] == 1 and need["reread"][run.cfg.verifiers[1]] == 0
+    # what a changed reread may now pass has to be confirmed and checked for ownership too
+    assert all(need[s][v] == 1 for s in ("confirm", "own") for v in run.cfg.verifiers)
     asked = []
 
     class Counting(FakeBrain):
@@ -366,6 +368,14 @@ def test_an_answer_the_reader_could_not_read_is_asked_once_more_and_a_real_non_a
     after = cd.step("reread", m)
     assert after[first].get("supported") and after[first]["v"] == G.ANSWER_V
     assert after[second] == {"supported": "can't tell"}
+    # the reread is newer than the confirm answers now: confirm and own are still due
+    import os, time as _t
+    for v in run.cfg.verifiers:
+        for st in ("confirm", "own"):
+            fp = cd.dir / f"{st}_{C.slug(v)}.json"
+            os.utime(fp, (_t.time() - 60, _t.time() - 60))
+    n2 = G.need(run.project, cfg=run.cfg)
+    assert n2["reread"][m] == 0 and n2["confirm"][m] == 1 and n2["own"][m] == 1
     # asked again and still unreadable: not asked a third time
     after[first] = {"v": G.ANSWER_V}
     cd.write_step("reread", after, m)

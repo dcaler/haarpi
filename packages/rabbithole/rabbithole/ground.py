@@ -256,12 +256,22 @@ def need(project_dir=".", cfg=None) -> dict:
         for m in run.cfg.kind_models:
             out["kind"][m] += not cd.step("kind", m)
         ids = {c["id"] for c in cd.claims()} if methods else set()
+        # A paper whose rereads change (or are newer than a later step's answers) needs that
+        # step again: a claim a re-asked reread now passes has never been confirmed, and would
+        # fail at close as "not run".
+        reread_due = False
         for s in ("reread", "confirm", "own"):
             for m in run.cfg.verifiers:
+                fp = cd.dir / f"{s}_{C.slug(m)}.json"
                 got = cd.step(s, m)
                 unseen = bool(ids - set(cd.step("reread", m))) if methods else False
                 stale = any(unread(v, s) for v in got.values())
-                out[s][m] += fresh or unseen or stale or not (cd.dir / f"{s}_{C.slug(m)}.json").is_file()
+                after = s != "reread" and fp.is_file() and any(
+                    (r := cd.dir / f"reread_{C.slug(v)}.json").is_file() and r.stat().st_mtime > fp.stat().st_mtime
+                    for v in run.cfg.verifiers)
+                due = fresh or unseen or stale or not fp.is_file() or after or (s != "reread" and reread_due)
+                reread_due = reread_due or (s == "reread" and due)
+                out[s][m] += due
     # this run's canaries are answered in the same steps: an unread one is work for that step
     for s in ("reread", "confirm", "own"):
         for m in run.cfg.verifiers:
@@ -633,6 +643,16 @@ def reread(project_dir=".", model: str = "", cfg=None) -> None:
     _say(f"cards reread {model}: done, {n} answered this run")
 
 
+def _checked(run: Run, step: str, model: str) -> None:
+    """Mark each card's answers for this step as checked against its current rereads, so a
+    reread that unlocked nothing new is not counted as work for this step again (need())."""
+    import os
+    for cd in run.cards():
+        fp = cd._step_fp(step, model)
+        if fp.is_file():
+            os.utime(fp)
+
+
 def _save_answers(run: Run, step: str, model: str, answers: dict, can_ans: dict, dirty: set) -> None:
     for ck in sorted(dirty - {"canaries"}):
         run.card(ck).write_step(step, answers[ck], model)
@@ -783,6 +803,7 @@ def confirm(project_dir=".", model: str = "", cfg=None) -> None:
             _save_answers(run, "confirm", model, answers, can_ans, dirty)
             _say(f"cards confirm {model}: {n} answered")
     _save_answers(run, "confirm", model, answers, can_ans, dirty)
+    _checked(run, "confirm", model)
     _say(f"cards confirm {model}: done, {n} answered this run")
 
 
@@ -826,6 +847,7 @@ def own(project_dir=".", model: str = "", cfg=None) -> None:
             _save_answers(run, "own", model, answers, can_ans, dirty)
             _say(f"cards own {model}: {n} answered")
     _save_answers(run, "own", model, answers, can_ans, dirty)
+    _checked(run, "own", model)
     _say(f"cards own {model}: done, {n} answered this run")
 
 
