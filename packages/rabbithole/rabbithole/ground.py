@@ -245,6 +245,7 @@ def need(project_dir=".", cfg=None) -> dict:
     if methods:
         from . import methods_table as MT
         out["options"] = 0
+    reverify: set[str] = set()
     for ck in keys:
         cd = run.card(ck)
         fresh = not cd.extracted_by(run.cfg.extractor)
@@ -259,7 +260,7 @@ def need(project_dir=".", cfg=None) -> dict:
         # A paper whose rereads change (or are newer than a later step's answers) needs that
         # step again: a claim a re-asked reread now passes has never been confirmed, and would
         # fail at close as "not run".
-        reread_due = False
+        reread_due = verify_due = False
         for s in ("reread", "confirm", "own"):
             for m in run.cfg.verifiers:
                 fp = cd.dir / f"{s}_{C.slug(m)}.json"
@@ -271,13 +272,17 @@ def need(project_dir=".", cfg=None) -> dict:
                     for v in run.cfg.verifiers)
                 due = fresh or unseen or stale or not fp.is_file() or after or (s != "reread" and reread_due)
                 reread_due = reread_due or (s == "reread" and due)
+                verify_due = verify_due or due
                 out[s][m] += due
+        if verify_due:
+            reverify.add(ck)
     # this run's canaries are answered in the same steps: an unread one is work for that step
     for s in ("reread", "confirm", "own"):
         for m in run.cfg.verifiers:
             if not out[s][m] and any(unread(v, s) for v in run.load(f"canary_{s}", m).values()):
                 out[s][m] = 1
-    out["topics"] = topics_need(run, keys)
+    # a paper still being verified may confirm claims that no topic score covers yet
+    out["topics"] = max(topics_need(run, keys), len(reverify))
     if methods:
         out["roles"] = 1            # the roles and the table are redone over the whole run
     return out
