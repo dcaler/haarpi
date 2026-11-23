@@ -157,20 +157,40 @@ def _map(run: G.Run, metas: dict, by_paper: dict, n_claims: dict, placed: dict, 
     return MM.to_html(m, title=f"Claims map — {short}", corpus_size=len(papers), details=details)
 
 
+# What each check asks, and what each planted kind is, in the words the gate page uses.
+CHECKS = {
+    "step 2": "Each verifier rereads the paper's pages: does the paper say this?",
+    "step 4": "Each verifier reads only the passage the other one quoted: does it say this?",
+    "step 2b": "Is this the paper's own result, not one it cites?",
+}
+PLANTED = {
+    "direction": "a direction word flipped (increases \u2192 decreases)",
+    "number": "a number changed (3 \u2192 6)",
+    "foreign": "another paper's claim, shown as this paper's",
+    "setting": "the claim moved into another paper's setting (\u201c\u2026, in hospital wards\u201d)",
+    "neighbour": "another claim from the same paper, shown over this claim's passage",
+    "cited": "\u201cX (2006) found Y\u201d rewritten as the paper's own \u201cY\u201d",
+}
+
+
 def _slips_block(close: dict) -> str:
     rows = []
     for chk, per in (close.get("canaries") or {}).items():
         for kind, s in per.items():
+            bad = s["slipped"] > 0
+            got = f"{s['slipped']} of {s['planted']}"
             flag = " <b class=bad>holds the release</b>" if s["holds"] else ""
-            rows.append(f"<tr><td>{esc(chk)}</td><td>{esc(kind)}</td><td>{s['slipped']} of {s['planted']}</td>"
-                        f"<td>{s['low']:.0%} – {s['high']:.0%}{flag}</td></tr>")
+            rows.append(f"<tr><td>{esc(PLANTED.get(kind, kind))}</td><td>{esc(CHECKS.get(chk, chk))}</td>"
+                        f"<td>{f'<b class=bad>{got}</b>' if bad else got}</td>"
+                        f"<td>{s['low']:.0%} \u2013 {s['high']:.0%}{flag}</td></tr>")
     holds = close.get("holds") or []
     head = (f"<p class=small><b class=bad>Held:</b> {esc('; '.join(holds))}. Nothing can be released until "
             f"this kind is caught again.</p>" if holds else
-            "<p class=small>No kind slips past both verifiers often enough to hold the release (the line: "
-            "more than 1 in 10, even at the low end of its 95% interval).</p>")
-    return (head + "<table class=small><tr><td><b>check</b></td><td><b>planted</b></td>"
-            "<td><b>slipped past both</b></td><td><b>95% interval</b></td></tr>" + "".join(rows) + "</table>")
+            "<p class=small>No kind gets past both verifiers often enough to hold the release. The line is more "
+            "than 1 in 10, even at the low end of the 95% interval. Counts in red are planted claims that got "
+            "through; with so few planted, the interval says how far the true rate could be from the count.</p>")
+    return (head + "<table class=small><tr><td><b>What was planted</b></td><td><b>The check that should catch it</b>"
+            "</td><td><b>Got past both verifiers</b></td><td><b>95% interval</b></td></tr>" + "".join(rows) + "</table>")
 
 
 def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "DCR",
@@ -394,15 +414,15 @@ invented claims and wrong settings well. This gate does two things they can't: i
 <div class=budget><div><b>The map</b><br>~5 min</div><div><b>1 · Sample of {n}</b><br>~25 min</div>
 <div><b>2 · Missing ideas</b><br>~15 min</div></div>
 
-{tables}
 <h2>The map</h2>
 <p class=small>Each slice is a topic, each dot a paper; papers with more confirmed claims sit nearer the centre.
 Hover for a paper's first confirmed claim, click for all of them. <a href="{mapfile}">Open the map on its own</a>.</p>
 <iframe src="{mapfile}" title="Claims map"></iframe>
 
+{tables}
 <h2>What slipped past the machine checks</h2>
-<p class=small>Each run plants bad claims of its own (a flipped direction, a changed number, another paper's claim
-or setting, a cited result passed off as the paper's own) and counts how many get past both verifiers.</p>
+<p class=small>Each run plants bad claims among the real ones, made from this project's own claims, and counts how
+many get past both verifiers. The rows below are each kind of bad claim and the check meant to stop it.</p>
 {slips}
 <p class="small mut">Not here, because it needs no decision: {cited} claims passed every check but were the paper
 reporting someone else's work. They are left out of the release. If an original matters, say so under what is missing.</p>

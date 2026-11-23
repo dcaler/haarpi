@@ -150,7 +150,7 @@ def test_the_methods_gate_opens_with_the_tables_and_releases_them(mrun, tmp_path
     fp = RG.build(mrun.project, cfg=mrun.cfg, short="Proj")
     assert fp.name.endswith("_Proj_methodsreview_gate_ra.html")
     page = fp.read_text()
-    assert page.index("<h2>The tables") < page.index("<h2>The map") and "ramus design session" in page
+    assert page.index("<h2>The map") < page.index("<h2>The tables") and "ramus design session" in page
     assert "Nothing in the corpus fills this table" in page and "M3. Hierarchical resampling" in page
     assert "title='nothing in the corpus'>—</td>" in page          # an empty cell says so, briefly
     assert page.index("table class='dt sum'") < page.index("id='fam-M1'")   # the summary leads
