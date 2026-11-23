@@ -227,16 +227,15 @@ of 896 claims were confirmed, on 153 papers.
 was. A litreview docx is no longer read as markup. Fact-base snapshots released before then
 (`<release>.facts.json`) are still read by raconteur when a project has no claims release.
 
-**The narrative report now serves the methods review.** `report` writes it: the most
-load-bearing sources (the top 5% of the corpus by how much of the review's argument each one
-carries), coverage against the brief (each focus item covered or THIN), an annotated
-bibliography where every claim is page-located in its source, and a contribution map that
-bands the same sources at the 5% / 25% / 50% marks. `revise`, `graft` and `refresh` rework it.
-That shape is being replaced. The methods review is being redesigned as groundwork for a
-choice (`packages/haarpi/DESIGN_methods_review.md`): one decision table per family, giving the
-options for the project's case, the critique a reviewer would raise against each, what answers
-it, and the software and papers to cite. It proposes no path; the choice is made in
-`ramus design`. It is on the bench, and nothing of it is ported yet.
+**The methods review ends in the claims gate too** (2026-11-23). Its papers are grounded like
+a literature review's, and read once more for what each says about the families' options
+(`cards options`). The confirmed claims are then given a family, option and facet
+(`cards roles`) and set out as one decision table per family (`cards table`): each option's
+row says what it is, when it works, its problems, their fixes, how it compares and its
+software, each cell over the claims that carry it. It proposes no path; the choice is made in
+`ramus design` (`packages/haarpi/DESIGN_methods_review.md`). The narrative `report` it used to
+end in is retired from the ladder; `report`, `revise`, `graft` and `refresh` remain for a
+methods review released as a report before then.
 
 Reference targets are a diagnostic band, never a cap; a review is expected to
 exceed them when the work asks for it.
@@ -246,7 +245,7 @@ design stage climbs three, the way the paper climbs onepager → skeleton → ou
 
 ```
 ramus init    → scope          the framework, plus METHODS_SCOPE.md
-rabbitHole    → methodsreview  gather → collect → build → report, against that scope
+rabbitHole    → methodsreview  gather → collect → build → grounding → gate, against that scope
 ramus design  → prereg         binds the methods, plans the study
 ```
 
@@ -363,7 +362,7 @@ reporting which sources still lack a PDF.
 | `revise` | answers every comment on a methods review in kind (see the table above) |
 | `graft` | **vestigial** — nothing calls it; its drafting lives inside `revise` |
 | `refresh` | recomputes the load-bearing block (and coverage) on an existing draft |
-| `cards` | claim grounding, one step per call (`init kind extract plant reread locate confirm own close topics gate`): each paper's claims are re-read and confirmed in its own words by two verifiers, into one shared store of paper cards (`cards/`, a paper carded once serves every project); `close` measures the planted canaries and holds the release if a kind slips past both verifiers more than one time in ten |
+| `cards` | claim grounding, one step per call (`init kind extract plant reread locate confirm own close topics gate`; a methods review adds `options roles table roles-check`): each paper's claims are re-read and confirmed in its own words by two verifiers, into one shared store of paper cards (`cards/`, a paper carded once serves every project); `close` measures the planted canaries and holds the release if a kind slips past both verifiers more than one time in ten |
 | `topics` | a review's research questions and topics: drafts them from the brief as a review page the person accepts or rejects item by item; `--apply` writes the saved answers into the config. Runs first in a new review's opening cycle |
 | `mindmap` | regenerates the contribution map (an interactive HTML page) beside each new draft — reading the `.md`, or the tracked-change `.docx` when a redline revise is the draft |
 | `style` | trains an author-voice profile from the author's own publications |
@@ -380,8 +379,17 @@ saved answers (`…_litreview_gate_ra_DCR.json`) are the litreview's markup. `ha
 releases the claims (`…_litreview.claims.json`, the claims judged wrong left out) on a pass with
 nothing missing. A pass with missing ideas searches for them, cards what comes in and draws a new
 gate. No confidence, or a canary kind holding the release, sends the run to Cale and Claude and
-then to a fresh sample. Hold does nothing. `report`, `revise`, `graft` and `refresh` serve the
-methods review only; the fact base they once also wrote is retired.
+then to a fresh sample. Hold does nothing.
+
+The methods review's search ends in `haarpi ground methods`, which queues the same graph under
+the review's own name ("rabbithole cards-options methods 6") with its four extra steps. Its gate
+page, in `methodsReview/output/`, adds the coverage counts after the map and the family tables
+at the bottom. Its saved answers are design-stage markup. A pass releases
+`…_methodsreview.claims.json`, which holds every confirmed claim and everything the page shows:
+each claim's roles, the table cells that cite it and the person's answers on it, each family's
+table with its coverage and thin flag, the canaries, and each source's authors, year and kind.
+That release is what `ramus design` binds against, and the pass queues it. Missing ideas go back
+to the methods search; no confidence goes to Cale and Claude.
 
 Two invariants worth knowing. **`build` is the embedder the re-draft path needs** —
 `revise` reads a cached corpus and never embeds, so every rework chain that changes the
@@ -746,7 +754,7 @@ its model calls to `OLLAMA_URL` when it is set, else to the config's `ollama.url
 haarpi init                  # one interview → manifest, scaffold, first chain
 haarpi status                # what is released, in flight, unlocked, stale
 haarpi next                  # read the markup: mint a release, or queue rework
-haarpi ground                # size the claim grounding from the card store, queue it as a graph
+haarpi ground [methods]      # size the claim grounding from the card store, queue it as a graph
 haarpi rabbithole gather     # or drive any stage tool directly
 ```
 

@@ -46,8 +46,10 @@ usage:
   haarpi authors [list | add | set | remove] [--name N --initials I --affiliation A
                  (repeatable) --email E --orcid O --position K --corresponding]
         the same list, non-interactively — for scripts and queued tasks
-  haarpi ground [--dry-run] size the claim grounding from the card store and queue it
-                            as a graph (the `cards-plan` step that follows `build`)
+  haarpi ground [methods] [--dry-run]
+                            size the claim grounding from the card store and queue it
+                            as a graph (the `cards-plan` step that follows `build`);
+                            `methods` grounds the methods review, ending in its gate
   haarpi status             stages: released / in flight / unlocked / waiting / stale
   haarpi queue              register the trundlr project / queue the opening chain
   haarpi <tool> <args…>     run a stage tool (rabbithole | ramus | raster | rayleigh | raconteur | razzle)
@@ -119,9 +121,11 @@ def _pipeline_verb(cmd: str, rest: list[str]) -> int:
                                    corresponding=a.corresponding)
     if cmd == "ground":
         ap = argparse.ArgumentParser(prog="haarpi ground")
+        ap.add_argument("review", nargs="?", choices=("literature", "methods"), default="literature",
+                        help="which review to ground (default: the literature review)")
         ap.add_argument("--dry-run", action="store_true", help="say what would be queued")
         a = ap.parse_args(rest)
-        return planner.run_ground(root, dry_run=a.dry_run)
+        return planner.run_ground(root, dry_run=a.dry_run, review=a.review)
     if cmd == "next":
         ap = argparse.ArgumentParser(prog="haarpi next")
         ap.add_argument("--stage")

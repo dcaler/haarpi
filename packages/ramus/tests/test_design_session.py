@@ -60,6 +60,17 @@ def test_it_refuses_while_the_methods_review_is_outstanding(tmp_path, capsys):
     assert "has not been released" in capsys.readouterr().out
 
 
+def test_a_methods_review_released_through_its_gate_counts(tmp_path):
+    """Since 2026-11-23 the methods review is released as `…_methodsreview.claims.json`."""
+    args = _project(tmp_path, methods_released=False)
+    from rabbithole import config as rh
+    out = tmp_path / rh.REVIEW_KINDS["methods"].dir / "output"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "261123_X_methodsreview.claims.json").write_text("{}")
+    assert rd.run_design(args) == 0
+    assert "methodsreview.claims.json" in rd.DESIGN_PROMPT and "in_table" in rd.DESIGN_PROMPT
+
+
 def test_it_runs_once_the_methods_review_is_released(tmp_path):
     args = _project(tmp_path, methods_released=True)
     assert rd.run_design(args) == 0          # --no-launch: prints the documents and stops

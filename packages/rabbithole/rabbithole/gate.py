@@ -392,11 +392,63 @@ def release(project_dir, answers_fp: Path, dst: Path, cfg=None) -> dict:
             "questions": list(pc.questions or []), "topics": topics, "sources": sources,
             "claims": claims, "credited": []}
     from . import methods_table as MT
+    families = 0
     if MT.is_methods(run.project):
-        blob["tables"] = run.load("table").get("families") or []
+        families = _methods_release(run, blob, metas)
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     Path(dst).write_text(json.dumps(blob, ensure_ascii=False, indent=1), encoding="utf-8")
-    return {"claims": len(claims), "sources": len(sources), "left_out": len(wrong), "path": str(dst)}
+    return {"claims": len(claims), "sources": len(sources), "left_out": len(wrong), "path": str(dst),
+            "families": families}
+
+
+_YEAR = re.compile(r"\b(1[89]\d\d|20\d\d)\b")
+
+
+def _methods_release(run: G.Run, blob: dict, metas: dict) -> int:
+    """What a methods review's release adds, for `ramus design` (the user, 2026-11-23: the
+    session needs all the information the person verifies at the gate, plus the rest of the
+    claims). Every confirmed claim is already in `claims`; this adds what the gate page shows:
+
+      on each claim   its family, option and facet (roles), the table cells that cite it, and
+                      the person's answers when it was in a gate's sample
+      tables          each family's table as the page shows it, with its coverage counts, its
+                      thin flag, what stays open whatever is chosen, and the claims it did not place
+      canaries        each kind and check in the page's own words, with its count and interval
+      sources         authors, year, whether the paper is a review
+    """
+    from . import methods_table as MT
+    tables = run.load("table").get("families") or []
+    roles = (run.load("roles").get("claims") or {})
+    facet = {role: head for _, role, head in MT.COLS}
+    judged = run.load("judged")
+    cells: dict[str, list[dict]] = {}
+    for f in tables:
+        for o in f.get("options") or []:
+            for col, _, head in MT.COLS:
+                for cid in MT._ids(o, col):
+                    cells.setdefault(cid, []).append({"family": f["label"], "option": o["option"], "column": head})
+    for c in blob["claims"]:
+        cid = c["id"]
+        c["roles"] = [{"family": MT.label(r["family"]) if isinstance(r.get("family"), int) else r.get("family"),
+                       "option": r.get("option") or "", "facet": facet.get(r.get("role"), r.get("role")),
+                       **({"condition": r["condition"]} if r.get("condition") else {})}
+                      for r in roles.get(cid) or []]
+        c["in_table"] = cells.get(cid, [])
+        j = judged.get(cid)
+        if j and j.get("claim") == c["claim"]:
+            c["judged"] = {"says": j.get("says"), "own": j.get("own"), "date": j.get("date")}
+    blob["tables"] = [dict(f, coverage={head: MT.filled(f)[col] for col, _, head in MT.COLS},
+                           thin=MT.thin(f)) for f in tables]
+    blob["canaries"] = [{**s, "what": PLANTED.get(kind, kind), "check": CHECKS.get(chk, chk),
+                         "kind": kind, "step": chk}
+                        for chk, per in (blob["gate"].get("canaries") or {}).items() for kind, s in per.items()]
+    kinds = run.kinds()
+    for ck, src in blob["sources"].items():
+        meta = metas.get(ck) or {}
+        y = _YEAR.search(meta.get("label") or "")
+        src.update({"authors": meta.get("authors") or [], "year": int(y.group(1)) if y else None,
+                    "review": kinds.get(ck) == "review", "zotero": meta.get("zotero") or ""})
+    return len(tables)
 
 
 _PAGE = """<!doctype html>

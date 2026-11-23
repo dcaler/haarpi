@@ -3,8 +3,8 @@
 
 Redrawn 2026-11-13 for claim grounding: a literature review is grounded claim by claim into the
 shared card store and gated on one page, and a pass mints the claims release. The narrative
-report and its rework (`report`, `revise`, `mindmap`, `comment`) now serve the methods review
-only, which stage 2 draws.
+report and its rework (`report`, `revise`, `mindmap`, `comment`) served the methods review
+until it moved to the claims gate too (2026-11-23); stage 2 draws it.
 """
 
 
@@ -26,8 +26,10 @@ COVERS = {          # registry step -> the panel key(s) that depict it
  "cards-close": "close", "cards-topics": "score", "cards-gate": "page",
  "gate": "judge", "cards-review": "review",
 }
-_METHODS = ("the methods review only (the fact base it also wrote is retired, 2026-11-13); "
-            "stage 2 draws the methods review as one of its rungs")
+_METHODS = ("no ladder reaches it now: the literature review moved to the claims gate on 2026-11-13 and "
+            "the methods review on 2026-11-23; kept for a methods review released as a report before that")
+_METHODS_GROUND = ("a methods review's grounding only (2026-11-23); stage 2 draws the methods review, "
+                   "whose grounding is this panel's with these steps added")
 OMITS = {           # deliberately not drawn, and why
  "graft": "vestigial: only cli.py reaches graft.run(); its drafting functions live "
           "inside revise (revise.py imports draft_sections/choose_position), and "
@@ -35,6 +37,8 @@ OMITS = {           # deliberately not drawn, and why
  "ledger": "bookkeeping, not a stage of the work: the runner codes what collect filed into the corpus "
             "ledger, inside the collect box's sitting as the reader sees it",
  "report": _METHODS, "revise": _METHODS, "mindmap": _METHODS, "comment": _METHODS,
+ "cards-options": _METHODS_GROUND, "cards-roles": _METHODS_GROUND, "cards-table": _METHODS_GROUND,
+ "cards-roles-check": _METHODS_GROUND,
 }
 
 ROWS = [

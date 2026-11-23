@@ -119,9 +119,9 @@
 <path d="M674.0,1313.2 L674.0,1272.0 L726.8,1272.0 L733.8,1281.0 L850.0,1281.0 L850.0,1313.2 Z" fill="#c7d2fe" stroke="#4f46e5" stroke-width="1.5" stroke-linejoin="round"/>
 <text x="762.0" y="1293.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the claims release</text><text x="762.0" y="1306.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">(…_litreview.claims.json)</text>
 </svg>
-<svg x="916.0" y="96" width="868.0" height="776.8" viewBox="0 0 868.0 776.8" overflow="visible">
+<svg x="916.0" y="96" width="868.0" height="814.6" viewBox="0 0 868.0 814.6" overflow="visible">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<rect x="12.0" y="90.0" width="844.0" height="484.6" rx="10" fill="none" stroke="#7c3aed" stroke-width="1.5" stroke-dasharray="7,5"/>
+<rect x="12.0" y="90.0" width="844.0" height="497.2" rx="10" fill="none" stroke="#7c3aed" stroke-width="1.5" stroke-dasharray="7,5"/>
 <text x="20.0" y="85.0" font-family="Helvetica,Arial,sans-serif" font-size="11.5" font-weight="bold" fill="#7c3aed">revisions</text>
 <g color="#334155"><path d="M475.0,81.3 V93.0" fill="none" stroke="#334155" stroke-width="1.4"/>
 <polygon points="475.0,102.0 470.0,93.0 480.0,93.0" fill="currentColor"/></g>
@@ -129,35 +129,35 @@
 <polygon points="475.0,188.4 470.0,179.4 480.0,179.4" fill="currentColor"/></g>
 <g color="#334155"><path d="M475.0,254.8 V272.1" fill="none" stroke="#334155" stroke-width="1.4"/>
 <polygon points="475.0,281.1 470.0,272.1 480.0,272.1" fill="currentColor"/></g>
-<g color="#334155"><path d="M475.0,334.9 V358.5" fill="none" stroke="#334155" stroke-width="1.4"/>
-<polygon points="475.0,367.50000000000006 470.0,358.50000000000006 480.0,358.50000000000006" fill="currentColor"/></g>
-<g color="#334155"><path d="M475.0,408.7 V432.3" fill="none" stroke="#334155" stroke-width="1.4"/>
-<polygon points="475.0,441.30000000000007 470.0,432.30000000000007 480.0,432.30000000000007" fill="currentColor"/></g>
-<g color="#334155"><path d="M475.0,495.1 V512.4" fill="none" stroke="#334155" stroke-width="1.4"/>
-<polygon points="475.0,521.4000000000001 470.0,512.4000000000001 480.0,512.4000000000001" fill="currentColor"/></g>
-<g color="#334155"><path d="M475.0,562.6 V573.6" fill="none" stroke="#334155" stroke-width="1.4"/>
-<polygon points="475.0,582.6000000000001 470.0,573.6000000000001 480.0,573.6000000000001" fill="currentColor"/></g>
-<g color="#334155"><path d="M475.0,623.8 V634.8" fill="none" stroke="#334155" stroke-width="1.4"/>
-<polygon points="475.0,643.8000000000002 470.0,634.8000000000002 480.0,634.8000000000002" fill="currentColor"/></g>
-<g color="#16a34a"><path d="M475.0,697.6 V708.6" fill="none" stroke="#16a34a" stroke-width="1.4"/>
-<polygon points="475.0,717.6000000000001 470.0,708.6000000000001 480.0,708.6000000000001" fill="currentColor"/></g>
-<text x="483.0" y="710.6" font-family="Helvetica,Arial,sans-serif" font-size="9" fill="#16a34a">design agreed</text>
+<g color="#334155"><path d="M475.0,334.9 V352.2" fill="none" stroke="#334155" stroke-width="1.4"/>
+<polygon points="475.0,361.20000000000005 470.0,352.20000000000005 480.0,352.20000000000005" fill="currentColor"/></g>
+<g color="#334155"><path d="M475.0,427.6 V444.9" fill="none" stroke="#334155" stroke-width="1.4"/>
+<polygon points="475.0,453.90000000000003 470.0,444.90000000000003 480.0,444.90000000000003" fill="currentColor"/></g>
+<g color="#334155"><path d="M475.0,507.7 V525.0" fill="none" stroke="#334155" stroke-width="1.4"/>
+<polygon points="475.0,534.0 470.0,525.0 480.0,525.0" fill="currentColor"/></g>
+<g color="#334155"><path d="M475.0,575.2 V586.2" fill="none" stroke="#334155" stroke-width="1.4"/>
+<polygon points="475.0,595.2 470.0,586.2 480.0,586.2" fill="currentColor"/></g>
+<g color="#334155"><path d="M475.0,649.0 V660.0" fill="none" stroke="#334155" stroke-width="1.4"/>
+<polygon points="475.0,669.0 470.0,660.0 480.0,660.0" fill="currentColor"/></g>
+<g color="#16a34a"><path d="M475.0,735.4 V746.4" fill="none" stroke="#16a34a" stroke-width="1.4"/>
+<polygon points="475.0,755.4 470.0,746.4 480.0,746.4" fill="currentColor"/></g>
+<text x="483.0" y="748.4" font-family="Helvetica,Arial,sans-serif" font-size="9" fill="#16a34a">design agreed</text>
 <g color="#a8a29e"><path d="M640.0,135.2 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
 <polygon points="674,135.2 665.0,130.2 665.0,140.2" fill="currentColor"/></g>
 <g color="#a8a29e"><path d="M640.0,221.6 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
 <polygon points="674,221.6 665.0,216.6 665.0,226.6" fill="currentColor"/></g>
 <g color="#a8a29e"><path d="M640.0,308.0 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
 <polygon points="674,308.0 665.0,303.0 665.0,313.0" fill="currentColor"/></g>
-<g color="#a8a29e"><path d="M640.0,388.1 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
-<polygon points="674,388.1000000000001 665.0,383.1000000000001 665.0,393.1000000000001" fill="currentColor"/></g>
-<g color="#a8a29e"><path d="M640.0,468.2 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
-<polygon points="674,468.2000000000001 665.0,463.2000000000001 665.0,473.2000000000001" fill="currentColor"/></g>
-<g color="#a8a29e"><path d="M640.0,542.0 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
-<polygon points="674,542.0 665.0,537.0 665.0,547.0" fill="currentColor"/></g>
-<g color="#a8a29e"><path d="M640.0,738.2 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
-<polygon points="674,738.2 665.0,733.2 665.0,743.2" fill="currentColor"/></g>
-<g color="#7c3aed"><path d="M310.0,670.7 H147.0 V583.6" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="7,5"/>
-<polygon points="147.0,574.6000000000001 142.0,583.6000000000001 152.0,583.6000000000001" fill="currentColor"/></g>
+<g color="#a8a29e"><path d="M640.0,394.4 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
+<polygon points="674,394.4000000000001 665.0,389.4000000000001 665.0,399.4000000000001" fill="currentColor"/></g>
+<g color="#a8a29e"><path d="M640.0,480.8 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
+<polygon points="674,480.80000000000007 665.0,475.80000000000007 665.0,485.80000000000007" fill="currentColor"/></g>
+<g color="#a8a29e"><path d="M640.0,554.6 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
+<polygon points="674,554.5999999999999 665.0,549.5999999999999 665.0,559.5999999999999" fill="currentColor"/></g>
+<g color="#a8a29e"><path d="M640.0,776.0 H665.0" fill="none" stroke="#a8a29e" stroke-width="1.2" stroke-dasharray="5,4"/>
+<polygon points="674,775.9999999999999 665.0,770.9999999999999 665.0,780.9999999999999" fill="currentColor"/></g>
+<g color="#7c3aed"><path d="M310.0,702.2 H147.0 V596.2" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="7,5"/>
+<polygon points="147.0,587.2 142.0,596.2 152.0,596.2" fill="currentColor"/></g>
 <rect x="310.0" y="52.7" width="330.0" height="28.6" rx="7" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
 <text x="475.0" y="70.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">2. ramus designs the study — and calls for the methods it needs</text>
 <rect x="310.0" y="102.0" width="330.0" height="66.4" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="2"/>
@@ -174,30 +174,30 @@
 <text x="147.0" y="292.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">rabbitHole collect methods: the Human adds the real</text><text x="147.0" y="305.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">sources to Zotero with their PDFs — coded into the</text><text x="147.0" y="317.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">SAME corpus ledger with purpose `methods`, in the</text><text x="147.0" y="330.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">SAME collection, so refs.bib is never split</text>
 <path d="M674.0,322.3 L674.0,293.7 L726.8,293.7 L733.8,302.7 L850.0,302.7 L850.0,322.3 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-linejoin="round"/>
 <text x="762.0" y="315.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the methods collect-list</text>
-<rect x="310.0" y="367.5" width="330.0" height="41.2" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
-<text x="475.0" y="385.3" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">rabbitHole report methods → synthesises ~20-25 sources: how each</text><text x="475.0" y="397.9" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">choice is computed and defended, and its standing critiques</text>
-<rect x="18.0" y="361.2" width="258.0" height="53.8" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
-<text x="147.0" y="379.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">rabbitHole build methods → embeds only the ledger</text><text x="147.0" y="391.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">rows whose purpose is `methods`, into this</text><text x="147.0" y="404.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">review's own vector store</text>
-<path d="M674.0,408.7 L674.0,367.5 L726.8,367.5 L733.8,376.5 L850.0,376.5 L850.0,408.7 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-linejoin="round"/>
-<text x="762.0" y="389.3" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the methods review</text><text x="762.0" y="401.9" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">(a rung release)</text>
-<rect x="310.0" y="441.3" width="330.0" height="53.8" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="2"/>
-<text x="475.0" y="459.1" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">ramus design: the SECOND live session — binds the methods now</text><text x="475.0" y="471.7" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">their literature is in hand, and plans the study. No [PROVISIONAL]</text><text x="475.0" y="484.3" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">markers and no methods addendum: the sources are here</text>
-<rect x="18.0" y="435.0" width="258.0" height="66.4" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
-<text x="147.0" y="452.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">any unresolved comment re-opens the session that</text><text x="147.0" y="465.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">authored that rung — a decision cannot be redlined,</text><text x="147.0" y="478.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">only remade, which is why ANY severity costs the</text><text x="147.0" y="490.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">whole session</text>
-<path d="M674.0,488.8 L674.0,447.6 L726.8,447.6 L733.8,456.6 L850.0,456.6 L850.0,488.8 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-linejoin="round"/>
-<text x="762.0" y="469.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">designdocs/EXPERIMENTS.md</text><text x="762.0" y="482.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the framework schematic</text>
-<rect x="310.0" y="521.4" width="330.0" height="41.2" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
-<text x="475.0" y="539.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">renders the preregistration for review:</text><text x="475.0" y="551.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">{cycle}_{short}_prereg_ra.docx, track-changes on</text>
-<path d="M674.0,556.3 L674.0,527.7 L726.8,527.7 L733.8,536.7 L850.0,536.7 L850.0,556.3 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-linejoin="round"/>
-<text x="762.0" y="549.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the prereg .docx</text>
-<rect x="310.0" y="582.6" width="330.0" height="41.2" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="2"/>
-<text x="475.0" y="600.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">comment: the Human redlines each rung (accept and resolve are</text><text x="475.0" y="613.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">human-only)</text>
-<rect x="310.0" y="643.8" width="330.0" height="53.8" rx="7" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
-<text x="475.0" y="661.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">haarpi next → reads the markup. A clean SCOPE queues the methods</text><text x="475.0" y="674.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">search; a clean METHODS REVIEW queues the binding session; a</text><text x="475.0" y="686.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">clean PREREG mints the design and unlocks raster</text>
-<rect x="310.0" y="717.6" width="330.0" height="41.2" rx="10" fill="#c7d2fe" stroke="#4f46e5" stroke-width="1.5"/><rect x="314.0" y="721.6" width="322.0" height="33.2" rx="7" fill="none" stroke="#4f46e5" stroke-width="1"/>
-<text x="475.0" y="735.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">design release: the preregistration, committed BEFORE any code is</text><text x="475.0" y="748.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">built</text>
-<path d="M674.0,752.5 L674.0,723.9 L726.8,723.9 L733.8,732.9 L850.0,732.9 L850.0,752.5 Z" fill="#c7d2fe" stroke="#4f46e5" stroke-width="1.5" stroke-linejoin="round"/>
-<text x="762.0" y="745.7" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the minted preregistration</text>
+<rect x="310.0" y="361.2" width="330.0" height="66.4" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
+<text x="475.0" y="379.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">haarpi ground methods → each paper's claims grounded in its own</text><text x="475.0" y="391.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">words, read again for each family's options, tabled per family, and</text><text x="475.0" y="404.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">judged by the Human on the methods gate page (stage 1's grounding</text><text x="475.0" y="416.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">and gate)</text>
+<rect x="18.0" y="367.5" width="258.0" height="53.8" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
+<text x="147.0" y="385.3" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">rabbitHole build methods → embeds only the ledger</text><text x="147.0" y="397.9" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">rows whose purpose is `methods`, into this</text><text x="147.0" y="410.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">review's own vector store</text>
+<path d="M674.0,415.0 L674.0,373.8 L726.8,373.8 L733.8,382.8 L850.0,382.8 L850.0,415.0 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-linejoin="round"/>
+<text x="762.0" y="395.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the methods review</text><text x="762.0" y="408.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">(…_methodsreview.claims.json)</text>
+<rect x="310.0" y="453.9" width="330.0" height="53.8" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="2"/>
+<text x="475.0" y="471.7" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">ramus design: the SECOND live session — binds the methods now</text><text x="475.0" y="484.3" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">their literature is in hand, and plans the study. No [PROVISIONAL]</text><text x="475.0" y="496.9" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">markers and no methods addendum: the sources are here</text>
+<rect x="18.0" y="447.6" width="258.0" height="66.4" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
+<text x="147.0" y="465.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">any unresolved comment re-opens the session that</text><text x="147.0" y="478.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">authored that rung — a decision cannot be redlined,</text><text x="147.0" y="490.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">only remade, which is why ANY severity costs the</text><text x="147.0" y="503.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">whole session</text>
+<path d="M674.0,501.4 L674.0,460.2 L726.8,460.2 L733.8,469.2 L850.0,469.2 L850.0,501.4 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-linejoin="round"/>
+<text x="762.0" y="482.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">designdocs/EXPERIMENTS.md</text><text x="762.0" y="494.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the framework schematic</text>
+<rect x="310.0" y="534.0" width="330.0" height="41.2" rx="7" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
+<text x="475.0" y="551.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">renders the preregistration for review:</text><text x="475.0" y="564.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">{cycle}_{short}_prereg_ra.docx, track-changes on</text>
+<path d="M674.0,568.9 L674.0,540.3 L726.8,540.3 L733.8,549.3 L850.0,549.3 L850.0,568.9 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-linejoin="round"/>
+<text x="762.0" y="562.1" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the prereg .docx</text>
+<rect x="310.0" y="595.2" width="330.0" height="53.8" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="2"/>
+<text x="475.0" y="613.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">comment: the Human redlines the scope and the prereg (accept and</text><text x="475.0" y="625.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">resolve are human-only); the methods review is judged on its gate</text><text x="475.0" y="638.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">page instead</text>
+<rect x="310.0" y="669.0" width="330.0" height="66.4" rx="7" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+<text x="475.0" y="686.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">haarpi next → reads the markup. A clean SCOPE queues the methods</text><text x="475.0" y="699.4" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">search; a passed METHODS GATE releases its claims and tables</text><text x="475.0" y="712.0" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">and queues the binding session; a clean PREREG mints the design and</text><text x="475.0" y="724.6" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" fill="#0f172a">unlocks raster</text>
+<rect x="310.0" y="755.4" width="330.0" height="41.2" rx="10" fill="#c7d2fe" stroke="#4f46e5" stroke-width="1.5"/><rect x="314.0" y="759.4" width="322.0" height="33.2" rx="7" fill="none" stroke="#4f46e5" stroke-width="1"/>
+<text x="475.0" y="773.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">design release: the preregistration, committed BEFORE any code is</text><text x="475.0" y="785.8" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">built</text>
+<path d="M674.0,790.3 L674.0,761.7 L726.8,761.7 L733.8,770.7 L850.0,770.7 L850.0,790.3 Z" fill="#c7d2fe" stroke="#4f46e5" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="762.0" y="783.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.6" fill="#0f172a">the minted preregistration</text>
 </svg>
 <svg x="1810.0" y="96" width="868.0" height="776.4" viewBox="0 0 868.0 776.4" overflow="visible">
 <rect width="100%" height="100%" fill="#ffffff"/>
@@ -545,7 +545,7 @@
 <path d="M497.0,1402.9 V1473.2 H1208.0 V163.0 H1217.0" fill="none" stroke="#4f46e5" stroke-width="2"/>
 <polygon points="1226.0,163.0 1217.0,158.5 1217.0,167.5" fill="#4f46e5"/>
 <text x="852.5" y="1465.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#4f46e5">the review opens the design conversation</text>
-<path d="M1391.0,854.8 V1473.2 H2102.0 V163.0 H2111.0" fill="none" stroke="#4f46e5" stroke-width="2"/>
+<path d="M1391.0,892.6 V1473.2 H2102.0 V163.0 H2111.0" fill="none" stroke="#4f46e5" stroke-width="2"/>
 <polygon points="2120.0,163.0 2111.0,158.5 2111.0,167.5" fill="#4f46e5"/>
 <text x="1746.5" y="1465.2" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#4f46e5">the prereg unlocks the build</text>
 <path d="M2285.0,853.7 V1473.2 H2996.0 V163.0 H3005.0" fill="none" stroke="#4f46e5" stroke-width="2"/>

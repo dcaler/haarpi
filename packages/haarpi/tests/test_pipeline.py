@@ -666,9 +666,8 @@ def test_a_clean_scope_mints_and_queues_the_methods_search(proj, servers):
     new = tr.tasks[before:]
     assert [t.get("command") for t in new] == [
         "haarpi rabbithole gather methods", None, "haarpi rabbithole collect methods",
-        "haarpi rabbithole build methods",
-        "haarpi rabbithole report methods", None, "haarpi next"]
-    assert sorted(new[5]["resource_ids"]) == [1]                    # you review the methods review
+        "haarpi rabbithole build methods", "haarpi ground methods"]   # it queues the rest
+    # no comment and no `next` here: the grounding it queues ends in the gate and the next
     # and the gather has a config to read, seeded from the scope brief
     from rabbithole import config as rh
     mcfg = rh.load_project(proj / rh.REVIEW_KINDS["methods"].dir)

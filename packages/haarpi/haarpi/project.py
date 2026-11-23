@@ -692,12 +692,12 @@ def methods_review_pending(root: Path, m: "Manifest") -> bool:
     if not _has_methods_review(root, m):
         return False
     d = root / rh.REVIEW_KINDS["methods"].dir / "output"
-    got = naming.find_latest_release(d, m.short_title, ext="docx",
-                                     chain_includes="methodsreview") if d.is_dir() else None
-    if got is None and d.is_dir():
-        got = naming.find_latest_release(d, m.short_title, ext="md",
-                                         chain_includes="methodsreview")
-    return got is None
+    if not d.is_dir():
+        return True
+    # Released through the claims gate since 2026-11-23 (`…_methodsreview.claims.json`); a
+    # project whose methods review was released as a report before that still counts.
+    return not any(naming.find_latest_release(d, m.short_title, ext=ext, chain_includes="methodsreview")
+                   for ext in ("claims.json", "docx", "md"))
 
 
 def has_methods_review(root: Path, m: "Manifest") -> bool:

@@ -197,6 +197,21 @@ STAGE_STEPS: dict[str, dict[str, Step]] = {
         "cards-own-2":     Step("haarpi rabbithole cards own --model 2", 0.15,
                                 "Is it the paper's own finding, and in what role? (second verifier)",
                                 resource="gpu"),
+        # A METHODS review's extra steps (rabbithole.methods_table, ported 2026-11-23 from the
+        # DigiPros benches 1752-1844): each paper read once more for what it says about each
+        # family's options, and, once the claims are scored, each confirmed claim given its
+        # family, option and facet, and the tables built from them.
+        "cards-options":   Step("haarpi rabbithole cards options", 0.5,
+                                "Read each paper for its own claims about the families' options, one "
+                                "assertion an item (llama3.3, both cards).", resource="gpus"),
+        "cards-roles":     Step("haarpi rabbithole cards roles", 0.05,
+                                "Give each confirmed claim its family, option and facet.", resource="gpu"),
+        "cards-table":     Step("haarpi rabbithole cards table", 0.2,
+                                "Build one table a family from the confirmed claims, each cell over "
+                                "the claims that carry it.", resource="gpu"),
+        "cards-roles-check": Step("haarpi rabbithole cards roles-check", 0.05,
+                                  "Tag the roles again with the other model: how often the two agree.",
+                                  resource="gpu"),
         "cards-close":     Step("haarpi rabbithole cards close", 0.05,
                                 "Each claim confirmed or where it failed; what the canaries say slipped.",
                                 resource="cpu"),
@@ -207,7 +222,8 @@ STAGE_STEPS: dict[str, dict[str, Step]] = {
                                 "Build the gate page (map, slips, sample, missing) into litReview/output.",
                                 resource="cpu"),
         "gate":            Step(None, 0.75,
-                                "Do the gate on the newest `*_litreview_gate_ra.html` in litReview/output: "
+                                "Do the gate on the newest `*_gate_ra.html` in the review's output/ "
+                                "(litReview/output, or methodsReview/output for a methods review): "
                                 "the sample (~25 min), then what is missing (~15 min); choose pass / no "
                                 "confidence / hold, save the JSON into litReview/output, then mark this "
                                 "done.", resource="human"),
@@ -269,10 +285,14 @@ STAGE_STEPS: dict[str, dict[str, Step]] = {
         "methods_build": Step("haarpi rabbithole build methods", 1.0,
                               "Embed the methods corpus — only the ledger rows whose purpose "
                               "is `methods`.", resource="gpu"),
-        "methods_report": Step("haarpi rabbithole report methods", 2.0,
-                               "Synthesise the methods review: how each choice is computed "
-                               "and defended, and what its standing critiques are.",
-                               resource="gpu"),
+        # The methods review ends in the claims gate, not a synthesised report (2026-11-23):
+        # its claims are grounded like a literature review's, tabled per family, and judged on
+        # one page; a pass releases them, tables and all, to `ramus design`.
+        "methods_ground": Step("haarpi ground methods", 0.05,
+                               "Count what each grounding step still has to do for the methods "
+                               "review and queue the steps as a graph: options, verifiers, roles "
+                               "and tables, then the gate and the next `haarpi next`.",
+                               resource="cpu"),
         # The SECOND conversation. `plan` was the obvious name and is taken twice already —
         # `raster plan` authors the build spec, `rayleigh plan` the executable experiments,
         # and both mean "plan against something already built", which is the opposite of this.
@@ -398,7 +418,7 @@ _PAPER_DELIVERABLE_WORDS = ("onepager", "skeleton", "outline", "venue")
 # session binds them and plans the study:
 #
 #   ramus init    -> scope          framework + METHODS_SCOPE.md
-#   rabbitHole    -> methodsreview  gather -> collect -> build -> report, against that scope
+#   rabbitHole    -> methodsreview  gather -> collect -> build -> grounding -> claims gate
 #   ramus design  -> prereg         binds the methods, plans the study; raster's build target
 #
 # A stage of its own was tried twice and is wrong both ways round: before `design` nothing
@@ -407,8 +427,7 @@ _DESIGN_DELIVERABLE_WORDS = ("scope", "methodsreview")
 _DESIGN_LADDER = ("scope", "methodsreview", "")
 
 DESIGN_LADDER: dict[str, list[str]] = {
-    "scope":         ["methods_gather", "methods_collect", "methods_build",
-                      "methods_report", "comment"],
+    "scope":         ["methods_gather", "methods_collect", "methods_build", "methods_ground"],
     "methodsreview": ["design_bind", "comment"],
 }
 
@@ -825,6 +844,11 @@ _MULTISTAGE_TOOLS = {t: ss for t, ss in _MULTISTAGE_TOOLS.items() if len(ss) > 1
 # no date after which deleting this becomes safe.
 _MULTISTAGE_TOOLS.setdefault("rayleigh", ["design", "experiments"])
 
+# The methods review is a rung of design, not a stage, but its grounding runs rabbitHole's
+# literature verbs under the review's own name: "rabbithole cards-options methods 6". Its titles
+# read back as literature work with the venue "methods", which is how each chain counts cycles.
+_STAGE_TOOL["methodsreview"] = "rabbithole"
+
 # Every word that can stand where the step stands — the chain steps plus the verbs the
 # one-off tasks use. Parsing is vocabulary-driven, not positional, because the venue now
 # sits between the step and the cycle: the step is the token we RECOGNISE, and the venue is
@@ -889,6 +913,10 @@ def _canonical(title: str) -> tuple[str, str] | None:
     return stage, step
 
 
+# A stage whose titles parse as another's (see _STAGE_TOOL["methodsreview"]).
+_AS_PARSED = {"methodsreview": "litreview"}
+
+
 def estimate_hours(tasks: list[dict], stage: str, step: str, fallback: float) -> float:
     """Budget a step from the realised durations of its recent completed history,
     pooled across projects and across title eras (see _canonical).
@@ -899,7 +927,7 @@ def estimate_hours(tasks: list[dict], stage: str, step: str, fallback: float) ->
     start time with it. So take the high end of the recent window — the
     second-highest realised duration (~p80, immune to a single freak outlier) —
     rather than the median, which undershoots exactly when dispersion is worst."""
-    want = (stage.lower(), step.lower())
+    want = (_AS_PARSED.get(stage, stage).lower(), step.lower())
     done = [t for t in tasks
             if t.get("status") == "done"
             and _canonical(t.get("title") or "") == want
@@ -919,6 +947,7 @@ def next_cycle(titles: list[str], stage: str, venue: str = "") -> int:
     Cycles count PER VENUE: the JASSS paper's first outline is its cycle 1, however many
     rounds the ISMIR paper has already been through."""
     nums = []
+    stage = _AS_PARSED.get(stage, stage)
     for t in titles:
         p = _parse_title(t)
         if p and p[3] is not None and p[0] == stage and (p[2] or "") == (venue or ""):
@@ -992,6 +1021,11 @@ def _batched(client):
     return b() if callable(b) else contextlib.nullcontext()
 
 
+# The steps that queue the rest of their chain themselves: the grounding, its gate and the
+# `haarpi next` behind the gate.
+_HANDS_ON = ("cards-plan", "methods_ground")
+
+
 def queue_chain(client: trundlr.TrundlrClient, project_id: int, stage: str,
                 steps: list[str], tr_cfg: dict, description: str = "",
                 approval: bool = False, venue: str = "") -> dict:
@@ -1021,7 +1055,7 @@ def queue_chain(client: trundlr.TrundlrClient, project_id: int, stage: str,
         plan_steps.append((st, sname, _step_of(stage, name)))
     # A chain ending in `cards-plan` hands on: that step queues the grounding, its gate and the
     # `haarpi next` behind the gate. A `next` here would fire before the gate existed.
-    if not (steps and steps[-1].rpartition(":")[2] == "cards-plan"):
+    if not (steps and steps[-1].rpartition(":")[2] in _HANDS_ON):
         plan_steps.append((stage, "next",
                            Step("haarpi next", 0.1,
                                 "Read the finished markup; mint a release or queue rework.",
@@ -2157,15 +2191,37 @@ def find_finished_markup(root: Path, m: project.Manifest) -> tuple[str, Path] | 
             # The claims gate (2026-11-13): the person's saved answers ARE the markup —
             # `…_litreview_gate_ra_DCR.json`, its chain ending in their initials.
             if stage == "litreview":
-                for p in d.glob("*.json"):
-                    parsed = naming.parse(p, m.short_title)
-                    if not parsed or "gate" not in parsed[1] or naming.is_release(parsed[1]) \
-                            or parsed[1][-1].lower() == "ra":
-                        continue
-                    t = p.stat().st_mtime
-                    if best is None or t > best[0]:
-                        best = (t, stage, p)
+                got = _gate_answers(d, m)
+                if got and (best is None or got[0] > best[0]):
+                    best = (got[0], stage, got[1])
+    # A methods review's gate (2026-11-23) is design-stage markup: the review is a rung of
+    # design, and its folder sits beside the stage's, not under it.
+    if "design" in m.stages and project.has_methods_review(root, m):
+        got = _gate_answers(_methods_dir(root) / "output", m)
+        if got and (best is None or got[0] > best[0]):
+            best = (got[0], "design", got[1])
     return (best[1], best[2]) if best else None
+
+
+def _gate_answers(d: Path, m: project.Manifest) -> tuple[float, Path] | None:
+    """The newest saved gate answers in `d` (`…_gate_ra_DCR.json`), with its time."""
+    best = None
+    if not d.is_dir():
+        return None
+    for p in d.glob("*.json"):
+        parsed = naming.parse(p, m.short_title)
+        if not parsed or "gate" not in parsed[1] or naming.is_release(parsed[1]) \
+                or parsed[1][-1].lower() == "ra":
+            continue
+        t = p.stat().st_mtime
+        if best is None or t > best[0]:
+            best = (t, p)
+    return best
+
+
+def _methods_dir(root: Path) -> Path:
+    from rabbithole import config as rh
+    return root / rh.REVIEW_KINDS["methods"].dir
 
 
 
@@ -2187,6 +2243,12 @@ CLAIMS_REWORK = {
     "missing": ["gather", "collect", "audit", "build", "cards-plan"],
     "no_confidence": ["cards-review", "cards-gate", "gate"],
 }
+# The same, for a methods review: its search is the scope rung's (design-stage steps), and its
+# no-confidence chain runs the literature verbs under the methods review's name.
+METHODS_REWORK = {
+    "missing": ("design", ["methods_gather", "methods_collect", "methods_build", "methods_ground"]),
+    "no_confidence": ("methodsreview", ["cards-review", "cards-gate", "gate"]),
+}
 
 
 # ── the grounding graph ───────────────────────────────────────────────────────
@@ -2195,7 +2257,11 @@ CLAIMS_REWORK = {
 # 190 papers) would be the wrong estimate for the next (say 6), and is not used for them.
 CARD_RATES = {"kind": 15 / 3600, "extract": 0.2, "reread": 0.055, "confirm": 0.011, "own": 0.012,
               # not measured yet: one non-thinking call a paper, ~36 s (2026-11-13 guess)
-              "topics": 0.01}
+              "topics": 0.01,
+              # DigiPros benches: 1775 read 38 papers in 3.9 h, 1829 read 10 in 0.73 h
+              "options": 0.1}
+# Steps sized by the run, not by its papers: roles 0.02 h and table 0.18-0.20 h on 38 papers.
+CARD_FIXED_HOURS = {"cards-roles": 0.05, "cards-table": 0.25, "cards-roles-check": 0.05}
 CARD_MIN_HOURS = 0.05
 EXTRACT_PART_HOURS = 8.0       # one extract task's work: a reboot loses at most this much
 
@@ -2219,6 +2285,12 @@ def grounding_plan(need: dict) -> list[dict]:
         extracts.append(name)
         tasks.append({"step": "cards-extract", "name": name, "after": ["cards-init"],
                       "hours": hrs("extract", n), "part": (k, parts)})
+    # A methods review reads each paper once more, for its options; those items are claims
+    # too, so the canaries are planted from them as well.
+    if need.get("options"):
+        tasks.append({"step": "cards-options", "after": ["cards-init", *extracts],
+                      "hours": hrs("options", need["options"])})
+        extracts.append("cards-options")
     tasks.append({"step": "cards-plant", "after": ["cards-init", *extracts]})
     rereads = [f"cards-reread-{i}" for i, n in enumerate(need["reread"].values(), 1) if n]
     for i, n in enumerate(need["reread"].values(), 1):
@@ -2236,7 +2308,16 @@ def grounding_plan(need: dict) -> list[dict]:
     tasks.append({"step": "cards-close", "after": ["cards-locate", *last]})
     if need.get("topics"):
         tasks.append({"step": "cards-topics", "after": ["cards-close"], "hours": hrs("topics", need["topics"])})
-    tasks += [{"step": "cards-gate", "after": ["cards-topics" if need.get("topics") else "cards-close"]},
+    scored = "cards-topics" if need.get("topics") else "cards-close"
+    before_gate = [scored]
+    if "roles" in need:           # a methods review: the gate opens with its tables
+        tasks += [{"step": "cards-roles", "after": [scored]},
+                  {"step": "cards-table", "after": ["cards-roles"]},
+                  {"step": "cards-roles-check", "after": ["cards-roles"]}]
+        for t in tasks[-3:]:
+            t["hours"] = CARD_FIXED_HOURS[t["step"]]
+        before_gate = ["cards-table", "cards-roles-check"]
+    tasks += [{"step": "cards-gate", "after": before_gate},
               {"step": "gate", "after": ["cards-gate"]},
               {"step": "next", "after": ["gate"]}]
     for t in tasks:
@@ -2246,18 +2327,25 @@ def grounding_plan(need: dict) -> list[dict]:
 
 def queue_grounding(root: Path, m: project.Manifest, client, tr_cfg: dict, *,
                     stage: str = "litreview", dry_run: bool = False) -> dict:
-    """Size the grounding from the card store and queue it as a graph."""
-    from rabbithole import ground as rground
-    need = rground.need(root)
+    """Size the grounding from the card store and queue it as a graph. `stage` "methodsreview"
+    grounds the methods review: its commands name the review, and its titles carry "methods"
+    where a venue goes, as every bench chain's did ("rabbithole cards-options methods 6")."""
+    from rabbithole import config as rh, ground as rground
+    methods = stage == "methodsreview"
+    venue = STAGE_VENUE[stage] if methods else ""
+    need = rground.need(root / rh.REVIEW_KINDS["methods"].dir if methods else root)
     plan = grounding_plan(need)
     if dry_run:
         return {"need": need, "plan": plan, "tasks": []}
     history = client.all_tasks()
     titles = [t.get("title", "") for t in client.tasks_for_project(m.trundlr_project_id)]
     # The graph belongs to the chain whose `cards-plan` queued it: same cycle number.
+    # The graph belongs to the chain whose plan step queued it: the same cycle number. A methods
+    # review's plan step is the scope rung's `methods_ground`, a design-stage task with its own
+    # cycle count, so its graph takes the methods chain's next number instead.
     plans = [p[3] for p in map(_parse_title, titles)
              if p and p[0] == stage and p[1] == "cards-plan" and p[3] is not None]
-    cycle = max(plans) if plans else next_cycle(titles, stage)
+    cycle = max(plans) if plans else next_cycle(titles, stage, venue)
     ids: dict[str, int] = {}
     queued = []
     # one re-flow for the whole graph, not one per task
@@ -2265,15 +2353,17 @@ def queue_grounding(root: Path, m: project.Manifest, client, tr_cfg: dict, *,
         for t in plan:
             step = _GATE_STEP if t["step"] == "next" else _step_of(stage, t["step"])
             command, desc = step.command, step.desc
-            venue = ""
+            tag = venue
             if "part" in t:
                 k, n = t["part"]
                 if n > 1:
-                    command, venue = f"{command} --part {k} --parts {n}", f"p{k + 1}of{n}"
+                    command, tag = f"{command} --part {k} --parts {n}", " ".join(
+                        x for x in (venue, f"p{k + 1}of{n}") if x)
                     desc = f"{desc} Part {k + 1} of {n}."
+            command = _scoped(command, stage)
             hours = t.get("hours") or estimate_hours(history, stage, t["step"], step.hours)
             task = client.create_task(
-                _title(stage, t["step"], venue, cycle), m.trundlr_project_id, command=command,
+                _title(stage, t["step"], tag, cycle), m.trundlr_project_id, command=command,
                 depends_on_ids=[ids[a] for a in t["after"]], description=desc,
                 resource_ids=[i for i in (_resource_id(tr_cfg, k) for k in step.resources) if i],
                 duration=hours)
@@ -2282,15 +2372,17 @@ def queue_grounding(root: Path, m: project.Manifest, client, tr_cfg: dict, *,
     return {"need": need, "plan": plan, "tasks": queued, "cycle": cycle}
 
 
-def run_ground(root: Path, dry_run: bool = False) -> int:
-    """`haarpi ground`: the `cards-plan` step."""
+def run_ground(root: Path, dry_run: bool = False, review: str = "literature") -> int:
+    """`haarpi ground`: the `cards-plan` step; `haarpi ground methods`, the scope rung's
+    `methods_ground`."""
     m = project.load_manifest(root)
     tr_cfg = pipeline_config().get("trundlr", {})
     if not m.trundlr_project_id and not dry_run:
         print("haarpi ground: this project has no trundlr project — nothing can be queued.")
         return 2
     client = None if dry_run else trundlr.TrundlrClient(tr_cfg.get("url", ""))
-    got = queue_grounding(root, m, client, tr_cfg, dry_run=dry_run)
+    got = queue_grounding(root, m, client, tr_cfg, dry_run=dry_run,
+                          stage="methodsreview" if review == "methods" else "litreview")
     n = got["need"]
     print(f"haarpi ground: {n['papers']} papers, {n['extract']} to extract; verifiers "
           + ", ".join(f"{s} {max(v.values(), default=0)}" for s, v in n.items() if isinstance(v, dict)))
@@ -2323,7 +2415,12 @@ def _set_aside(markup: Path, gate: dict) -> int:
 def _claims_gate(root: Path, m: project.Manifest, stage: str, markup: Path, *, dry_run: bool,
                  queueing: bool, tr_cfg: dict, skipped: str) -> int:
     from rabbithole import config as rhconfig, gate as rgate, ground as rground
-    run = rground.Run(root)
+    # A methods review's gate is the design stage's: the review's own folder holds its run, and
+    # a pass releases its claims and tables and queues the binding session.
+    methods = stage == "design"
+    review = _methods_dir(root) if methods else m.stage_dir(root, stage)
+    label = "methods review" if methods else "litreview"
+    run = rground.Run(review)
     gate, close = run.load("gate"), run.load("close")
     ans = rgate.read_answers(markup, gate)
     holds = close.get("holds") or []
@@ -2342,22 +2439,23 @@ def _claims_gate(root: Path, m: project.Manifest, stage: str, markup: Path, *, d
         print(f"  [stop]    these answers were already planned (hash {ahash}) — loop guard.")
         return 0
     if not dry_run:
-        n = rgate.record_judged(root, markup)          # pinned, whatever the outcome
+        n = rgate.record_judged(review, markup)        # pinned, whatever the outcome
         print(f"  pinned    {n} judged claim(s): never sampled again; any judged wrong stay out")
     if ans["outcome"] == "hold":
         if not dry_run:
             project.record_plan(root, {"type": "gate", "stage": stage, "annotation_hash": ahash,
                                        "markup": markup.name, "outcome": "hold"})
-        print("haarpi next: litreview: the gate says HOLD — nothing released, nothing queued.")
+        print(f"haarpi next: {label}: the gate says HOLD — nothing released, nothing queued.")
         return 0
 
     if ans["outcome"] == "pass" and not ans["missing"] and not holds:
-        dst = m.stage_dir(root, stage) / "output" / rgate.release_name(m.short_title, naming.today())
+        dst = review / "output" / rgate.release_name(m.short_title, naming.today(),
+                                                     gate.get("infix") or "litreview")
         if dry_run:
             print(f"[dry-run] gate passed -> would release {dst.name} "
                   f"({len(ans['wrong'])} judged wrong left out)")
             return 0
-        got = rgate.release(root, markup, dst)
+        got = rgate.release(review, markup, dst)
         moved = _set_aside(markup, gate)
         archived = _archive_chain(root, m, stage, dst)
         project.record_plan(root, {"type": "gate", "stage": stage, "annotation_hash": ahash,
@@ -2365,6 +2463,21 @@ def _claims_gate(root: Path, m: project.Manifest, stage: str, markup: Path, *, d
                                    "archived": archived + moved, "outcome": "pass",
                                    "wrong": ans["wrong"]})
         opened, refreshed = [], []
+        if methods:
+            # The methods review is a rung, so its pass climbs the ladder: the binding session.
+            note = ""
+            if queueing:
+                try:
+                    client = trundlr.TrundlrClient(tr_cfg.get("url", ""))
+                    note = _queue_next_rung(root, m, client, tr_cfg, "methodsreview", "", dst,
+                                            stage="design")
+                except trundlr.TrundlrError as e:
+                    note = f"; [trundlr] the binding session was not queued: {e}"
+            print(f"haarpi next: methods review: gate PASSED — released {dst.name} "
+                  f"({got['claims']} claims from {got['sources']} papers, "
+                  f"{got.get('families', 0)} family tables; {got['left_out']} judged wrong "
+                  f"left out){note or skipped}")
+            return 0
         if queueing:
             try:
                 client = trundlr.TrundlrClient(tr_cfg.get("url", ""))
@@ -2385,10 +2498,11 @@ def _claims_gate(root: Path, m: project.Manifest, stage: str, markup: Path, *, d
         kind = "no_confidence"
         why = (f"canary kind(s) holding the release: {'; '.join(holds)}" if holds and ans["outcome"] == "pass"
                else f"no confidence ({len(ans['wrong'])} of {len(ans['sample'])} sample claims wrong)")
-    steps = CLAIMS_REWORK[kind]
+    chain_stage, steps = METHODS_REWORK[kind] if methods else (stage, CLAIMS_REWORK[kind])
     lines = [q for v in ans["missing"].values() for q in v]
     if dry_run:
-        print(f"[dry-run] {why} -> would queue {' -> '.join(with_ledger(steps))} -> next"
+        tail = "" if steps[-1] in _HANDS_ON else " -> next"
+        print(f"[dry-run] {why} -> would queue {' -> '.join(with_ledger(steps))}{tail}"
               + (f"; gather searches: {lines}" if kind == "missing" else ""))
         return 0
     if not queueing:
@@ -2396,20 +2510,21 @@ def _claims_gate(root: Path, m: project.Manifest, stage: str, markup: Path, *, d
         return 0
     cfg_name = None
     if kind == "missing":
-        pc = rhconfig.load_project(str(m.stage_dir(root, stage)))
+        pc = rhconfig.load_project(str(review))
         pc.gather_topics = list(dict.fromkeys(lines))
-        fp = rhconfig.next_project_file(str(m.stage_dir(root, stage)))
+        fp = rhconfig.next_project_file(str(review))
         rhconfig.save_project_to(pc, fp)
         cfg_name = fp.name
     client = trundlr.TrundlrClient(tr_cfg.get("url", ""))
-    built = queue_chain(client, m.trundlr_project_id, stage, steps, tr_cfg,
-                        description=f"Claims gate on {markup.name}: {why}")
+    built = queue_chain(client, m.trundlr_project_id, chain_stage, steps, tr_cfg,
+                        description=f"Claims gate on {markup.name}: {why}",
+                        venue=STAGE_VENUE["methodsreview"] if chain_stage == "methodsreview" else "")
     moved = _set_aside(markup, gate)
     project.record_plan(root, {"type": "rework", "stage": stage, "annotation_hash": ahash,
                                "markup": markup.name, "outcome": ans["outcome"], "rework": kind,
                                "why": why, "config": cfg_name, "archived": moved,
                                "tasks": [t["id"] for t in built["tasks"]]})
-    print(f"haarpi next: litreview: {why} — queued {len(built['tasks'])} task(s) "
+    print(f"haarpi next: {label}: {why} — queued {len(built['tasks'])} task(s) "
           f"(cycle {built['cycle']})" + (f"; searches written to {cfg_name}" if cfg_name else ""))
     return 0
 
@@ -2945,7 +3060,8 @@ def run_next(root: Path, stage: str | None = None, file: Path | None = None,
               f"  The prereg binds methodological choices to sources — minting now would fix "
               f"them against literature nobody has read.\n"
               f"  Run the methods chain first (`haarpi rabbithole gather methods`, then "
-              f"collect/build/report). Nothing is consumed; re-run this when it releases.")
+              f"collect/build, `haarpi ground methods` and its gate). Nothing is consumed; "
+              f"re-run this when it releases.")
         return 0
 
     ahash = project.annotation_hash(check["unresolved"], check["reviewer_changes"],

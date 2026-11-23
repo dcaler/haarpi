@@ -62,6 +62,27 @@ never reads rabbitHole's `work/`: an unreleased claim can't reach a draft.
   their originals (the plan's steps 5–8). Those steps were never piloted, so they are not in
   the port (2026-11-13). raconteur does not read the field.
 
+## A methods review's release (2026-11-23)
+
+`…_methodsreview.claims.json`, in `methodsReview/output/`, is the same shape plus everything
+its gate page shows, because `ramus design` binds its choices against it (the user: the session
+needs all the information the person verifies, plus the rest of the claims). Same format
+number: every field below is an addition.
+
+- **each claim** also has `roles` (one entry per family it was tagged in: `family` "M1",
+  `option`, `facet` as the table's column head, and a `condition` when one was given),
+  `in_table` (each cell that cites it: `family`, `option`, `column`), and `judged` (the
+  person's `says` and `own` answers, with the date, when it was in a gate's sample).
+- **`tables`**: each family as `cards table` built it (`label`, `family`, `covers`, `claims`,
+  `papers`, `options` with each cell's `text` and `ids`, `open`, `unplaced`), plus `coverage`
+  (options with each column filled, keyed by column head) and `thin`.
+- **`canaries`**: one entry per planted kind and check, in the page's words (`what`,
+  `check`), with `kind`, `step`, `planted` (how many), `slipped`, `low`, `high`, `holds`.
+- **`sources`** also have `authors`, `year`, `review` (true when both models called the paper
+  a review) and `zotero`.
+
+Claims that failed a check are not in it: nothing verified them.
+
 ## How raconteur reads it (`raconteur/factbase.py`)
 
 - A claim becomes a `Fact`:

@@ -203,16 +203,31 @@ def need(project_dir=".", cfg=None) -> dict:
     out = {"papers": len(keys), "extract": 0,
            **{s: {m: 0 for m in ms} for s, ms in (("kind", run.cfg.kind_models), ("reread", run.cfg.verifiers),
                                                    ("confirm", run.cfg.verifiers), ("own", run.cfg.verifiers))}}
+    # A methods review also reads each paper for its options (methods_table.options), and those
+    # items are claims the verifiers have not seen: a paper still to read, or one whose claims
+    # include ids its rereads lack, needs every verifier step again.
+    methods = run.extra is not None
+    if methods:
+        from . import methods_table as MT
+        out["options"] = 0
     for ck in keys:
         cd = run.card(ck)
         fresh = not cd.extracted_by(run.cfg.extractor)
         out["extract"] += fresh
+        if methods:
+            opts = MT.options_due(cd, run.extra, run.cfg.extractor)
+            out["options"] += opts
+            fresh = fresh or opts
         for m in run.cfg.kind_models:
             out["kind"][m] += not cd.step("kind", m)
+        ids = {c["id"] for c in cd.claims()} if methods else set()
         for s in ("reread", "confirm", "own"):
             for m in run.cfg.verifiers:
-                out[s][m] += fresh or not (cd.dir / f"{s}_{C.slug(m)}.json").is_file()
+                unseen = bool(ids - set(cd.step("reread", m))) if methods else False
+                out[s][m] += fresh or unseen or not (cd.dir / f"{s}_{C.slug(m)}.json").is_file()
     out["topics"] = topics_need(run, keys)
+    if methods:
+        out["roles"] = 1            # the roles and the table are redone over the whole run
     return out
 
 

@@ -208,6 +208,14 @@ def _parse_options(form, pages: dict, citekey: str, sig: str, names: list[str], 
     return out
 
 
+def options_due(cd, sig: str, model: str) -> bool:
+    """Has this paper still to be read for its options? Read means read by this model, and it
+    either gave items or every reply parsed and listed none."""
+    meta = cd.meta() or {}
+    return not ((meta.get("extra_by") or {}).get(sig) == model and (
+        (meta.get("extra_claims") or {}).get(sig) or (meta.get("extra_none") or {}).get(sig)))
+
+
 def options(project_dir=".", cfg=None, part: int = 0, parts: int = 1) -> dict:
     """Each paper read once more for its own claims about the families' options; kept on the card
     under the families' fingerprint (`extra_claims`), so only this review's run sees them.
@@ -227,10 +235,9 @@ def options(project_dir=".", cfg=None, part: int = 0, parts: int = 1) -> dict:
     for i, cd in enumerate(run.cards()):
         if i % parts != part:
             continue
-        meta = cd.meta() or {}
-        if (meta.get("extra_by") or {}).get(sig) == model and (
-                (meta.get("extra_claims") or {}).get(sig) or (meta.get("extra_none") or {}).get(sig)):
+        if not options_due(cd, sig, model):
             continue
+        meta = cd.meta() or {}
         brain = brain or G.brain_for(run.cfg, model)
         text, t0 = cd.text(), G.time.time()
         read = G.card_read(text)

@@ -10,7 +10,7 @@ the search cannot precede it, and the prereg cannot precede the search.
 STAGE = "design"
 COVERS = {"design_session": "session", "design_bind": "bind",
           "methods_gather": "mgather", "methods_collect": "mcollect",
-          "methods_build": "mbuild", "methods_report": "mreport", "comment": "comm"}
+          "methods_build": "mbuild", "methods_ground": "mground", "comment": "comm"}
 OMITS = {"methods_ledger": "bookkeeping, not a stage of the work: the runner codes what collect filed into the corpus "
             "ledger, inside the collect box's sitting as the reader sees it"}
 
@@ -19,7 +19,7 @@ ROWS = [
  ("session",  None,       "a_plan"),
  ("scope",    None,       "a_scope"),
  ("mgather",  "mcollect", "a_mlist"),   # ─┐ the methods review: rabbitHole's verbs, inside
- ("mreport",  "mbuild",   "a_mrev"),    # ─┘ this stage, against the scope above
+ ("mground",  "mbuild",   "a_mrev"),    # ─┘ this stage, against the scope above
  ("bind",     "resess",   "a_exp"),
  ("prereg",   None,       "a_doc"),
  ("comm",     None,       None),
@@ -40,16 +40,19 @@ SPINE = {
  "mgather": ("indigo", "rabbitHole gather methods  →  searches those families — anchored on "
                        "them, with this project's own subject matter EXCLUDED. Seeded from the "
                        "scope brief, so nobody hand-writes the config"),
- "mreport": ("indigo", "rabbitHole report methods  →  synthesises ~20-25 sources: how each "
-                       "choice is computed and defended, and its standing critiques"),
+ "mground": ("indigo", "haarpi ground methods  →  each paper's claims grounded in its own words, "
+                       "read again for each family's options, tabled per family, and judged "
+                       "by the Human on the methods gate page (stage 1's grounding and gate)"),
  "bind": ("amber", "ramus design: the SECOND live session — binds the methods now their "
                    "literature is in hand, and plans the study. No [PROVISIONAL] markers and "
                    "no methods addendum: the sources are here"),
  "prereg": ("indigo", "renders the preregistration for review: "
                       "{cycle}_{short}_prereg_ra.docx, track-changes on"),
- "comm": ("amber", "comment: the Human redlines each rung (accept and resolve are human-only)"),
+ "comm": ("amber", "comment: the Human redlines the scope and the prereg (accept and resolve "
+                   "are human-only); the methods review is judged on its gate page instead"),
  "gate": ("purple", "haarpi next  →  reads the markup. A clean SCOPE queues the methods "
-                    "search; a clean METHODS REVIEW queues the binding session; a clean "
+                    "search; a passed METHODS GATE releases its claims and tables and queues "
+                    "the binding session; a clean "
                     "PREREG mints the design and unlocks raster"),
  "rel": ("mint", "design release: the preregistration, committed BEFORE any code is built"),
 }
@@ -66,12 +69,12 @@ ARTS = {
  "a_plan":   ["designdocs/PLANNING.md", "designdocs/PRIORS.md"],
  "a_scope":  ["designdocs/METHODS_SCOPE.md", "(the families to defend)"],
  "a_mlist":  ["the methods collect-list"],
- "a_mrev":   ["the methods review", "(a rung release)"],
+ "a_mrev":   ["the methods review", "(…_methodsreview.claims.json)"],
  "a_exp":    ["designdocs/EXPERIMENTS.md", "the framework schematic"],
  "a_doc":    ["the prereg .docx"],
  "a_mint":   ["the minted preregistration"],
 }
 MAKES = [("session","a_plan"), ("scope","a_scope"), ("mgather","a_mlist"),
-         ("mreport","a_mrev"), ("bind","a_exp"), ("prereg","a_doc"), ("rel","a_mint")]
+         ("mground","a_mrev"), ("bind","a_exp"), ("prereg","a_doc"), ("rel","a_mint")]
 
 OPTS = {"gate_label": "design agreed"}

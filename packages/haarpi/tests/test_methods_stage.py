@@ -31,8 +31,11 @@ def test_design_climbs_three_rungs():
 
 
 def test_the_scope_rung_queues_the_methods_search():
+    """It ends in the grounding, which queues the claims gate (2026-11-23); the report the
+    methods review used to end in is retired from the ladder."""
     assert planner.DESIGN_LADDER["scope"] == [
-        "methods_gather", "methods_collect", "methods_build", "methods_report", "comment"]
+        "methods_gather", "methods_collect", "methods_build", "methods_ground"]
+    assert "methods_report" not in planner.STAGE_STEPS["design"]
 
 
 def test_the_methods_review_rung_queues_the_second_conversation():
@@ -53,8 +56,9 @@ def test_the_methods_steps_name_the_review():
     """Same rabbitHole verbs as a literature review, pointed at the methods one by name."""
     steps = planner.STAGE_STEPS["design"]
     for name, verb in (("methods_gather", "gather"), ("methods_ledger", "collect"),
-                       ("methods_build", "build"), ("methods_report", "report")):
+                       ("methods_build", "build")):
         assert steps[name].command == f"haarpi rabbithole {verb} methods"
+    assert steps["methods_ground"].command == "haarpi ground methods"
 
 
 def test_the_design_stage_still_mints_the_prereg():
