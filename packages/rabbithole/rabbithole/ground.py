@@ -59,28 +59,38 @@ def _think(model: str) -> bool:
     return model.startswith("gpt-oss")
 
 
-def _no_trailing_commas(text: str) -> str:
-    """Drop a comma that stands just before a closing ] or }, outside any string: the model's
-    commonest slip (bench 2c: 6 of 10 options replies), which makes the whole reply invalid. A
-    comma inside a string, a quoted passage included, is never touched."""
+def _repair_json(text: str) -> str:
+    """Repair the two slips that make a model's whole reply invalid JSON, outside what the
+    strings say:
+
+      a comma just before a closing ] or }   bench 2c: 6 of 10 options replies
+      a quotation mark inside a string       copied from the paper (Carlstein 1986's OCR text)
+
+    A quotation mark inside a string ends it only when what follows can follow a string: a
+    colon, a closing bracket, the end, or a comma and then the start of another value. Any
+    other is the paper's own and is escaped. Valid JSON comes through unchanged."""
     out, i, n, in_str = [], 0, len(text), False
     while i < n:
         ch = text[i]
         if in_str:
-            out.append(ch)
             if ch == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 1
-            elif ch == '"':
-                in_str = False
+                out.append(ch + text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                if _ends_string(text, i + 1):
+                    in_str = False
+                    out.append(ch)
+                else:
+                    out.append('\\"')
+            else:
+                out.append(ch)
         elif ch == '"':
             in_str = True
             out.append(ch)
         elif ch == ",":
-            j = i + 1
-            while j < n and text[j] in " \t\r\n":
-                j += 1
-            if j >= n or text[j] not in "]}":
+            j = _skip_space(text, i + 1)
+            if j < n and text[j] not in "]}":
                 out.append(ch)
         else:
             out.append(ch)
@@ -88,10 +98,28 @@ def _no_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+def _skip_space(text: str, j: int) -> int:
+    while j < len(text) and text[j] in " \t\r\n":
+        j += 1
+    return j
+
+
+def _ends_string(text: str, j: int) -> bool:
+    """Can a JSON string end just before position j?"""
+    j = _skip_space(text, j)
+    if j >= len(text) or text[j] in ":]}":
+        return True
+    if text[j] != ",":
+        return False
+    k = _skip_space(text, j + 1)
+    return k >= len(text) or text[k] in '"{[]}-0123456789tfn'
+
+
 def _obj(raw: str) -> dict:
-    """The reply's first complete JSON object, or {}. A comma left before a closing bracket is
-    forgiven: without that, a reply of ten good claims read as its first claim's object alone."""
-    text = _no_trailing_commas(re.sub(r"```(?:json)?", "", raw or ""))
+    """The reply's first complete JSON object, or {}. A comma left before a closing bracket and
+    a quotation mark copied into a string are repaired (`_repair_json`): without that, a
+    reply of ten good claims read as its first claim's object alone, or as nothing."""
+    text = _repair_json(re.sub(r"```(?:json)?", "", raw or ""))
     dec, i = json.JSONDecoder(), 0
     while (i := text.find("{", i)) != -1:
         try:

@@ -323,3 +323,16 @@ def test_a_comma_before_a_closing_bracket_is_forgiven_but_never_inside_a_string(
     assert got["contributions"][0]["quotes"][0]["text"] == "x ,}"
     assert G._obj('{"a": "say \\"hi\\", ]"}') == {"a": 'say "hi", ]'}
     assert G._obj("nothing") == {}
+
+
+def test_a_quotation_mark_copied_into_a_string_is_escaped_and_valid_json_is_left_alone():
+    """Carlstein 1986's options reply copied a quotation mark from its OCR text, and the whole
+    reply was invalid: a mark inside a string ends it only where a string can end."""
+    raw = ('{"items": [{"claim": "the "subseries" method, as he calls it", "quotes": '
+           '[{"text": "he writes "m" for the block length", "page": 2}]}, {"claim": "b"}]}')
+    got = G._obj(raw)
+    assert [c["claim"] for c in got["items"]] == ['the "subseries" method, as he calls it', "b"]
+    assert got["items"][0]["quotes"][0]["text"] == 'he writes "m" for the block length'
+    # the one case it cannot tell: a mark followed by a colon reads as the end of a key
+    valid = '{"a": "x", "b": ["y", 2, true, null], "c": {"d": "e"}}'
+    assert G._repair_json(valid) == valid
