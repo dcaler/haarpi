@@ -156,6 +156,8 @@ def test_the_methods_gate_opens_with_the_tables_and_releases_them(mrun, tmp_path
     assert "title='nothing in the corpus'>—</td>" in page          # an empty cell says so, briefly
     assert page.index("table class='dt sum'") < page.index("id='fam-M1'")   # the summary leads
     assert page.count("Alpha, 2020 ·") <= 3                      # one chip a paper, not one a claim
+    assert "<details class=chip><summary><a class=pl href=" in page    # the author opens the PDF
+    assert "<span class=mut> · <a class=pl href=" in page                # and in the topic lists
     gate = mrun.load("gate")
     assert gate["answers"].endswith("_methodsreview_gate_ra_DCR.json")
     ans = tmp_path / gate["answers"]

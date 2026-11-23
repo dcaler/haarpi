@@ -593,6 +593,13 @@ def summary(tables: dict) -> str:
             "<p class='small mut'>Each column counts the options with that cell filled.</p>")
 
 
+def paper_link(meta: dict, fallback: str = "") -> str:
+    """A paper's author label, linked to its PDF in Zotero when it has one. Inside a <summary> the
+    link opens the PDF and the arrow beside it opens the claims (a link there does not toggle)."""
+    label = esc(meta.get("label") or fallback)
+    return f"<a class=pl href=\"{esc(meta['pdf'])}\">{label}</a>" if meta.get("pdf") else label
+
+
 def block(tables: dict, V: dict, metas: dict, with_summary: bool = True) -> str:
     """The summary (unless the page shows it elsewhere), then one table a family. A cell is its phrase over one chip a paper; a chip
     opens to that paper's claims, each with its passages and the PDF."""
@@ -610,7 +617,7 @@ def block(tables: dict, V: dict, metas: dict, with_summary: bool = True) -> str:
                              f"</blockquote>" for q in r.get("passages") or [])
                 body += f"<p>{esc(r.get('claim'))} <span class=mut>{esc(cid)}</span></p>{ev}"
             n = f" ·{len(cids)}" if len(cids) > 1 else ""
-            out.append(f"<details class=chip><summary>{esc(meta.get('label') or paper)}{n}</summary>{body}"
+            out.append(f"<details class=chip><summary>{paper_link(meta, paper)}{n}</summary>{body}"
                        f"<a class=mut href=\"{esc(meta.get('pdf'))}\">PDF</a></details>")
         return "".join(out)
 

@@ -266,7 +266,7 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
         none = sorted((k for k in ks if not by_paper[k]), key=lambda k: metas[k].get("label") or k)
         lis = "".join(
             f"<li><details><summary>{esc(metas[k].get('title') or k)} <span class=n>{len(by_paper[k])}</span>"
-            f"<span class=mut> · {esc(metas[k].get('label'))}</span></summary><ul class=claims>"
+            f"<span class=mut> · {MT.paper_link(metas[k], k)}</span></summary><ul class=claims>"
             + "".join(f"<li>{esc(r['claim'])}</li>" for r in by_paper[k]) + "</ul></details></li>"
             for k in with_c)
         nn = (f"<p class='small mut'>Also here, nothing confirmed ({len(none)}): "
@@ -482,6 +482,8 @@ footer .in{max-width:900px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px;al
 table.dt th{font-weight:600}table.dt tr>th:first-child{width:14%}td.empty{color:var(--mut);text-align:center}
 table.sum td{text-align:center}table.sum td:first-child{text-align:left}
 details.chip{display:inline;font-size:.85em}details.chip>summary{display:inline-block;cursor:pointer;margin:2px 3px 0 0;padding:0 6px;border:1px solid var(--rule);border-radius:9px;color:var(--mut);list-style:none}
+details.chip>summary::before{content:"\\25B8\\00A0"}details.chip[open]>summary::before{content:"\\25BE\\00A0"}
+a.pl{color:inherit;text-decoration:underline dotted}a.pl:hover{color:var(--acc)}
 details.chip>summary::-webkit-details-marker{display:none}details.chip[open]{display:block;margin:4px 0;padding:4px 6px;border-left:2px solid var(--rule)}
 #read{flex:1 1 280px;font-size:.9em}#read b.ok{color:var(--ok)}#read b.bad{color:var(--bad)}#read b.warn{color:var(--warn)}
 </style>"""
