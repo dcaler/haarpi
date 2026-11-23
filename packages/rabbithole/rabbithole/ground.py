@@ -37,6 +37,13 @@ from .facts import _PAGE_SPLIT, _passage_text, find_quote, locate_passage, page_
 ROLES = ("finding", "proposal", "synthesis")
 MIN_SHARE = 0.9             # a span is found when 90% of its words occur in order
 LOCATE_V = 2                # bump when the locator changes: a span it could not find is tried again
+ANSWER_V = 2                # bump when the reply reader changes: an answer it could not read is asked again
+                            # 2 (2026-11-23): a stray comma (7b713ad) or quotation mark (b27ae79)
+                            # emptied a whole reply; 39 cached verifier answers held nothing
+# The field each verifier step's answer must carry. An answer without it is one the reader could
+# not read (an empty or invalid reply), not a model's non-answer: "can't tell" is an answer, and
+# fails the claim as any other would.
+ANSWER_FIELD = {"reread": "supported", "confirm": "says", "own": "own_finding"}
                             # 2 (2026-11-20): maths accents, a span across a column break
 MIN_TEXT = 2000             # characters: less is an abstract or a failed extraction
 SAVE_EVERY = 10
@@ -251,8 +258,15 @@ def need(project_dir=".", cfg=None) -> dict:
         ids = {c["id"] for c in cd.claims()} if methods else set()
         for s in ("reread", "confirm", "own"):
             for m in run.cfg.verifiers:
+                got = cd.step(s, m)
                 unseen = bool(ids - set(cd.step("reread", m))) if methods else False
-                out[s][m] += fresh or unseen or not (cd.dir / f"{s}_{C.slug(m)}.json").is_file()
+                stale = any(unread(v, s) for v in got.values())
+                out[s][m] += fresh or unseen or stale or not (cd.dir / f"{s}_{C.slug(m)}.json").is_file()
+    # this run's canaries are answered in the same steps: an unread one is work for that step
+    for s in ("reread", "confirm", "own"):
+        for m in run.cfg.verifiers:
+            if not out[s][m] and any(unread(v, s) for v in run.load(f"canary_{s}", m).values()):
+                out[s][m] = 1
     out["topics"] = topics_need(run, keys)
     if methods:
         out["roles"] = 1            # the roles and the table are redone over the whole run
@@ -565,6 +579,16 @@ def _statement(c: dict) -> str:
     return f"claim: {c['claim']}\nquotes:\n{qs or '  (none)'}"
 
 
+def unread(form: dict | None, step: str) -> bool:
+    """Is this cached answer one the reader could not read, not yet asked again since the
+    reader last changed? A model's own non-answer is read, and is never asked again."""
+    return not _low(form, ANSWER_FIELD[step]) and (form or {}).get("v") != ANSWER_V
+
+
+def _answer(form: dict) -> dict:
+    return {**form, "v": ANSWER_V}
+
+
 def reread_ok(form: dict | None) -> bool:
     return _low(form, "supported") == "yes" and _low(form, "scope") == "matches"
 
@@ -591,15 +615,15 @@ def reread(project_dir=".", model: str = "", cfg=None) -> None:
         c = can.get(key) or st[key]
         ck = c["paper"]
         done = can_ans if key in can else answers[ck]
-        if key in done:
+        if key in done and not unread(done[key], "reread"):
             continue
         brain = brain or brain_for(run.cfg, model)
         text.setdefault(ck, run.card(ck).text())
         m = meta[ck]
         shown = "\n\n".join(f"[p.{pg}]\n{t}" for pg, t in verify_pages(c, text[ck]).items())
         authors = "; ".join(map(str, m.get("authors") or []))
-        done[key] = ask(brain, model, f"PAPER: {m['label']}: {m['title']} ({authors})\n\n"
-                        f"STATEMENT\n{_statement(c)}\n\nPAGES\n{shown}", P.REREAD_SYS)
+        done[key] = _answer(ask(brain, model, f"PAPER: {m['label']}: {m['title']} ({authors})\n\n"
+                                f"STATEMENT\n{_statement(c)}\n\nPAGES\n{shown}", P.REREAD_SYS))
         dirty.add("canaries" if key in can else ck)
         n += 1
         if n % SAVE_EVERY == 0:
@@ -746,13 +770,13 @@ def confirm(project_dir=".", model: str = "", cfg=None) -> None:
             cid = key.split("|", 1)[1]
             claim = next(x["claim"] for x in run.card(ck).claims() if x["id"] == cid)
             ps = run.card(ck).step("located")["spans"][key]["passages"]
-        if key in done:
+        if key in done and not unread(done[key], "confirm"):
             continue
         brain = brain or brain_for(run.cfg, model)
         metas.setdefault(ck, run.card(ck).meta())
         texts.setdefault(ck, run.card(ck).text())
-        done[key] = ask(brain, model, f"{_context(metas[ck], texts[ck])}\n\nCLAIM\n{claim}\n\n"
-                        f"PASSAGES\n{_render_passages(ps)}", P.CONFIRM_SYS, ctx=8192)
+        done[key] = _answer(ask(brain, model, f"{_context(metas[ck], texts[ck])}\n\nCLAIM\n{claim}\n\n"
+                                f"PASSAGES\n{_render_passages(ps)}", P.CONFIRM_SYS, ctx=8192))
         dirty.add("canaries" if item in can else ck)
         n += 1
         if n % SAVE_EVERY == 0:
@@ -787,15 +811,15 @@ def own(project_dir=".", model: str = "", cfg=None) -> None:
             done = answers[ck]
             claim = next(x["claim"] for x in run.card(ck).claims() if x["id"] == key)
             ps = run.card(ck).step("located")["own_items"][key]
-        if key in done:
+        if key in done and not unread(done[key], "own"):
             continue
         brain = brain or brain_for(run.cfg, model)
         metas.setdefault(ck, run.card(ck).meta())
         texts.setdefault(ck, run.card(ck).text())
         k = kinds.get(ck, "not review")
         sys_ = P.OWN_SYS_REVIEW if k == "review" else P.OWN_SYS_NOT_REVIEW
-        done[key] = ask(brain, model, f"{_identity(metas[ck], texts[ck], k)}\n\nCLAIM\n{claim}\n\n"
-                        f"PASSAGES\n{_render_passages(ps)}", sys_, ctx=8192)
+        done[key] = _answer(ask(brain, model, f"{_identity(metas[ck], texts[ck], k)}\n\nCLAIM\n{claim}\n\n"
+                                f"PASSAGES\n{_render_passages(ps)}", sys_, ctx=8192))
         dirty.add("canaries" if item in can else ck)
         n += 1
         if n % SAVE_EVERY == 0:

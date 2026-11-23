@@ -336,3 +336,39 @@ def test_a_quotation_mark_copied_into_a_string_is_escaped_and_valid_json_is_left
     # the one case it cannot tell: a mark followed by a colon reads as the end of a key
     valid = '{"a": "x", "b": ["y", 2, true, null], "c": {"d": "e"}}'
     assert G._repair_json(valid) == valid
+
+
+def test_an_answer_the_reader_could_not_read_is_asked_once_more_and_a_real_non_answer_never(run, monkeypatch):
+    """2026-11-23: a stray comma or quotation mark emptied whole replies, and 39 cached verifier
+    answers held nothing. Those are asked again once; a model's own "can't tell" is an answer,
+    and fails the claim as before."""
+    _all_steps(run)
+    m = run.cfg.verifiers[0]
+    ck = sorted(PAPERS)[0]
+    cd = run.card(ck)
+    got = cd.step("reread", m)
+    first, second = sorted(got)[:2]
+    got[first] = {}                                   # what the old reader kept for an invalid reply
+    got[second] = {"supported": "can't tell"}         # the model's own non-answer
+    cd.write_step("reread", got, m)
+    Path(run.paths.corpus_json).write_text(json.dumps([{"citekey": k} for k in PAPERS]))
+    need = G.need(run.project, cfg=run.cfg)
+    assert need["reread"][m] == 1 and need["reread"][run.cfg.verifiers[1]] == 0
+    asked = []
+
+    class Counting(FakeBrain):
+        def coordinator(self, prompt, system="", think=True, num_ctx=16384):
+            asked.append(system)
+            return super().coordinator(prompt, system, think, num_ctx)
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: Counting())
+    G.reread(run.project, m, cfg=run.cfg)
+    assert len(asked) == 1                            # the empty one only
+    after = cd.step("reread", m)
+    assert after[first].get("supported") and after[first]["v"] == G.ANSWER_V
+    assert after[second] == {"supported": "can't tell"}
+    # asked again and still unreadable: not asked a third time
+    after[first] = {"v": G.ANSWER_V}
+    cd.write_step("reread", after, m)
+    assert G.need(run.project, cfg=run.cfg)["reread"][m] == 0
+    G.reread(run.project, m, cfg=run.cfg)
+    assert len(asked) == 1
