@@ -593,8 +593,8 @@ def summary(tables: dict) -> str:
             "<p class='small mut'>Each column counts the options with that cell filled.</p>")
 
 
-def block(tables: dict, V: dict, metas: dict) -> str:
-    """The summary, then one table a family. A cell is its phrase over one chip a paper; a chip
+def block(tables: dict, V: dict, metas: dict, with_summary: bool = True) -> str:
+    """The summary (unless the page shows it elsewhere), then one table a family. A cell is its phrase over one chip a paper; a chip
     opens to that paper's claims, each with its passages and the PDF."""
     def chips(ids):
         by: dict[str, list[str]] = {}
@@ -614,7 +614,7 @@ def block(tables: dict, V: dict, metas: dict) -> str:
                        f"<a class=mut href=\"{esc(meta.get('pdf'))}\">PDF</a></details>")
         return "".join(out)
 
-    out = [summary(tables)]
+    out = [summary(tables)] if with_summary else []
     for f in tables.get("families") or []:
         opts = f.get("options") or []
         flag = " <b class=bad>thin</b>" if thin(f) else ""

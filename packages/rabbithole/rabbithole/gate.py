@@ -5,7 +5,9 @@ became the rabbitHole procedure. No model. It reads the project's cards and its 
 (`work/claims/close.json`) and writes, into the litreview's output/:
 
     {YYMMDD}_{project}_litreview_gate_ra.html      the gate page
-    {YYMMDD}_{project}_litreview_gatemap_ra.html   the contribution map it opens with
+
+The contribution map it opens with is carried inside the page (an iframe's srcdoc), so the page is
+one file (user, 2026-11-23; it used to be a second, _gatemap_ra.html).
 
 The page saves the person's answers as `{YYMMDD}_{project}_litreview_gate_ra_DCR.json`: the
 chain ends in their initials, so `haarpi next` reads it as finished markup, and only `next`
@@ -49,10 +51,6 @@ esc = lambda s: html.escape(str(s or ""), quote=True)        # noqa: E731
 
 def page_name(short: str, date: str, infix: str = "litreview") -> str:
     return f"{date}_{short}_{infix}_gate_ra.html"
-
-
-def map_name(short: str, date: str, infix: str = "litreview") -> str:
-    return f"{date}_{short}_{infix}_gatemap_ra.html"
 
 
 def answers_name(short: str, date: str, initials: str, infix: str = "litreview") -> str:
@@ -229,8 +227,7 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
 
     out = Path(run.paths.output)
     out.mkdir(parents=True, exist_ok=True)
-    mp = out / map_name(short, date, infix)
-    mp.write_text(_map(run, metas, by_paper, n_claims, placed, names, short), encoding="utf-8")
+    map_html = _map(run, metas, by_paper, n_claims, placed, names, short)
 
     # only claims never judged at an earlier gate (PLAN §5): a judged claim is pinned
     seen = judged_ids(run, V)
@@ -291,12 +288,13 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
                           "sample": gate["sample"], "file": gate["answers"]})
     page = _PAGE.format(
         short=esc(short), date=time.strftime("%Y-%m-%d"), papers=len(metas), confirmed=len(conf),
-        claims=len(V), with_c=sum(1 for k in metas if by_paper[k]), mapfile=esc(mp.name),
+        claims=len(V), with_c=sum(1 for k in metas if by_paper[k]), mapdoc=html.escape(map_html, quote=True),
         slips=_slips_block(close), cited=cited, n=len(pick), seed=seed, ndir=ndir, per_paper=PER_PAPER,
         wrong=WRONG_FOR_NO_CONFIDENCE, question=esc(question), ntopics=len(names),
         cards="".join(cards), blocks="".join(blocks), answers=esc(gate["answers"]),
         reaches="the ramus design session" if methods else "raconteur",
-        tables=(_TABLES_HEAD + MT.block(tables, V, metas)) if methods else "",
+        coverage=(_COVERAGE_HEAD + MT.summary(tables)) if methods else "",
+        tables=(_TABLES_HEAD + MT.block(tables, V, metas, with_summary=False)) if methods else "",
         style=_STYLE, script=_SCRIPT.replace("__META__", meta_js).replace("__KEY__", f"gate-{short}-{date}-{seed}"))
     fp = out / gate["page"]
     fp.write_text(page, encoding="utf-8")
@@ -304,7 +302,7 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
         G._say(f"cards gate: tables for {len(tables['families'])} families, "
                f"{sum(MT.thin(f) for f in tables['families'])} thin")
     G._say(f"cards gate: {fp.name} — {len(pick)} in the sample ({ndir} with a direction, seed {seed}), "
-           f"{len(blocks)} topic blocks; map {mp.name}")
+           f"{len(blocks)} topic blocks; map inside the page")
     return fp
 
 
@@ -416,10 +414,10 @@ invented claims and wrong settings well. This gate does two things they can't: i
 
 <h2>The map</h2>
 <p class=small>Each slice is a topic, each dot a paper; papers with more confirmed claims sit nearer the centre.
-Hover for a paper's first confirmed claim, click for all of them. <a href="{mapfile}">Open the map on its own</a>.</p>
-<iframe src="{mapfile}" title="Claims map"></iframe>
+Hover for a paper's first confirmed claim, click for all of them.</p>
+<iframe srcdoc="{mapdoc}" title="Claims map"></iframe>
 
-{tables}
+{coverage}
 <h2>What slipped past the machine checks</h2>
 <p class=small>Each run plants bad claims among the real ones, made from this project's own claims, and counts how
 many get past both verifiers. The rows below are each kind of bad claim and the check meant to stop it.</p>
@@ -442,6 +440,7 @@ these: only say what a reader of this field would expect and not find. Anything 
 before the release: a pass with missing ideas releases after they are in.</p>
 {blocks}
 
+{tables}
 <footer><div class=in>
 <span id=read></span>
 <label style="display:inline"><input type=radio name=gate value=pass> Pass</label>
@@ -535,9 +534,13 @@ document.getElementById("save").onclick = () => {
 </script>"""
 
 
+_COVERAGE_HEAD = """<h2>Coverage: what the corpus offers for each family</h2>
+<p class=small>Counts only; each family links to its table at the bottom of the page.</p>
+"""
+
 _TABLES_HEAD = """<h2>The tables: what the corpus offers for each family</h2>
 <p class=small>One table per methods family, built only from confirmed claims: each cell is a short sentence over the
 claims that carry it (open one for its passages and the PDF). <b>An empty cell is coverage the corpus does not
-have</b>; say under the family's block below if a reader of the field would expect it. No path is recommended here:
+have</b>; say so under the family in 2 above if a reader of the field would expect it. No path is recommended here:
 the choice is made in the ramus design session. A family marked thin is one that session should not lean on.</p>
 """

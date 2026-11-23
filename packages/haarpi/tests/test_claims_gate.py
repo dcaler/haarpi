@@ -100,7 +100,8 @@ def test_the_page_and_its_answers_are_named_on_the_chain(proj):
     html = page.read_text()
     assert html.index("The map") < html.index("What slipped") < html.index("1 · A sample") \
         < html.index("2 · What is missing")
-    assert (page.parent / gate["page"].replace("_gate_ra", "_gatemap_ra")).is_file()
+    assert not (page.parent / gate["page"].replace("_gate_ra", "_gatemap_ra")).exists()   # one file
+    assert '<iframe srcdoc="' in html and "Claims map" in html
     assert planner.find_finished_markup(root, m) is None        # nothing saved yet
 
 
