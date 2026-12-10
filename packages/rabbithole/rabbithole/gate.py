@@ -191,6 +191,41 @@ def _slips_block(close: dict) -> str:
             "</td><td><b>Got past both verifiers</b></td><td><b>95% interval</b></td></tr>" + "".join(rows) + "</table>")
 
 
+# The verifiers judged each passage alone; a person judging the claim sometimes needs the set-up
+# just before it (Cale, DigiPros methods gate, 2026-12-10). The card text keeps no reliable
+# paragraph breaks (its blank lines are mostly page breaks), so the context is counted in
+# sentences: CONTEXT_BEFORE before the passage and CONTEXT_AFTER after it, shown greyed out so
+# what the verifiers saw stays plain.
+CONTEXT_BEFORE, CONTEXT_AFTER = 3, 1
+
+
+def passage_context(full: str, start: int, end: int, before: int = CONTEXT_BEFORE,
+                    after: int = CONTEXT_AFTER) -> tuple[str, str]:
+    """The text just before [start, end) and just after it, in whole sentences."""
+    from .canaries import sentences
+    from .facts import _passage_text
+    if not full or end <= start:
+        return "", ""
+    spans = list(sentences(full))
+    i = next((n for n, (a, b) in enumerate(spans) if b > start), 0)
+    j = next((n for n, (a, b) in enumerate(spans) if b >= end), len(spans) - 1)
+    a = spans[max(0, i - before)][0] if before else start
+    b = spans[min(len(spans) - 1, j + after)][1] if after else end
+    pre = _passage_text(full[a:start]) if a < start else ""
+    post = _passage_text(full[end:b]).lstrip("…") if b > end else ""
+    return pre, post
+
+
+def _evidence(q: dict, full: str) -> str:
+    """One passage as the gate shows it: greyed context, the page, the passage itself."""
+    pre, post = ("", "")
+    if full and isinstance(q.get("start"), int) and isinstance(q.get("end"), int):
+        pre, post = passage_context(full, q["start"], q["end"])
+    return (f"<blockquote>{f'<span class=ctx>{esc(pre)}</span> ' if pre else ''}"
+            f"<span class=pg>p.{esc(q['page'])}</span> <span class=ev>{esc(q['text'])}</span>"
+            f"{f' <span class=ctx>{esc(post)}</span>' if post else ''}</blockquote>")
+
+
 def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "DCR",
           short: str | None = None) -> Path:
     """Write the gate page and its map into the litreview's output/; return the page."""
@@ -233,19 +268,19 @@ def build(project_dir=".", cfg=None, seed: int | None = None, initials: str = "D
     seen = judged_ids(run, V)
     fresh = [r for r in conf if r["id"] not in seen]
     pick = pick_sample(fresh, seed, prefer=MT.table_ids(tables)) if methods else pick_sample(fresh, seed)
-    cards = []
+    cards, texts = [], {}
     for i, r in enumerate(pick, 1):
         meta = metas[r["paper"]]
-        ev = "".join(f"<blockquote><span class=pg>p.{esc(q['page'])}</span> {esc(q['text'])}</blockquote>"
-                     for q in r.get("passages") or [])
+        full = texts.setdefault(r["paper"], run.card(r["paper"]).text())
+        ev = "".join(_evidence(q, full) for q in r.get("passages") or [])
         rid = esc(r["id"])
         cards.append(
             f"<div class=card><div class=head><span class=mut>{i} / {len(pick)} · {esc(meta.get('label'))}"
             f"{' · review' if kinds.get(r['paper']) == 'review' else ''}</span>"
             f"<a class=mut href=\"{esc(meta.get('pdf'))}\">PDF</a></div>"
             f"<div class=lab>Claim</div><p class=claim>{esc(r['claim'])}</p>"
-            f"<div class=lab>Evidence <span class=mut>(the paper's own words)</span></div>{ev}"
-            f"<div class=qq><span>Does the evidence say the claim?</span><div class=ctl data-kind=\"says\" data-id=\"{rid}\">"
+            f"<div class=lab>Evidence <span class=mut>(the paper's own words; grey is context)</span></div>{ev}"
+            f"<div class=qq><span>Does the highlighted evidence, read in its context, say the claim?</span><div class=ctl data-kind=\"says\" data-id=\"{rid}\">"
             f"<button type=button data-v=\"yes\">Yes</button><button type=button data-v=\"over\">Says less</button>"
             f"<button type=button data-v=\"no\">No / reversed</button></div></div>"
             f"<div class=qq><span>Is it this paper's own?</span><div class=ctl data-kind=\"own\" data-id=\"{rid}\">"
@@ -482,7 +517,8 @@ reporting someone else's work. They are left out of the release. If an original 
 planted tests show the models catch least well ({ndir} of these {n} have one), and at most {per_paper} per paper. Two
 questions each. With 0 or 1 wrong the page suggests a pass (a wrong claim is left out); with {wrong} or more it suggests
 <b>no confidence</b>: nothing is released, the run goes back to Cale and Claude to find what let them through, and the next
-gate draws a fresh sample.</p>
+gate draws a fresh sample. Each passage is the one both verifiers judged; the grey text around it is context
+they did not see, shown so a claim that leans on set-up just before it can be judged against the paper.</p>
 {cards}
 
 <h2>2 · What is missing? <span class=mut>(~15 min)</span></h2>
@@ -526,7 +562,7 @@ button.on{border-color:var(--acc);background:var(--acc);color:var(--bg)}
 .card{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:10px 14px;margin:.8em 0}
 .lab{font-size:.75em;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin-top:.5em}
 .head{display:flex;justify-content:space-between;font-size:.85em}.claim{margin:.3em 0 .4em;font-weight:500}
-blockquote{margin:.3em 0;padding:3px 10px;border-left:3px solid var(--acc);font-size:.92em}.pg{color:var(--mut);font-size:.85em;margin-right:4px}
+blockquote{margin:.3em 0;padding:3px 10px;border-left:3px solid var(--acc);font-size:.92em}.pg{color:var(--mut);font-size:.85em;margin-right:4px}.ctx{color:var(--mut)}.ev{font-weight:500}
 .qq{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;font-size:.92em}.qq>span{min-width:12em}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--rule);padding:10px 16px}
 footer .in{max-width:900px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}

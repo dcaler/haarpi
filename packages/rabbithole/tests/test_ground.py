@@ -382,3 +382,33 @@ def test_an_answer_the_reader_could_not_read_is_asked_once_more_and_a_real_non_a
     assert G.need(run.project, cfg=run.cfg)["reread"][m] == 0
     G.reread(run.project, m, cfg=run.cfg)
     assert len(asked) == 1
+
+
+# ── context around the gate's evidence (Cale, DigiPros methods gate, 2026-12-10) ──────────────
+
+def test_passage_context_is_whole_sentences_before_and_after_and_leaves_the_passage_alone():
+    from rabbithole import gate as RG
+    full = "One came first. Two set it up. Three named the sample. The finding holds here. Five followed. Six."
+    s = full.index("The finding"); e = s + len("The finding holds here.")
+    pre, post = RG.passage_context(full, s, e)
+    assert pre == "Two set it up. Three named the sample." or pre.startswith("One came first.")
+    assert "The finding" not in pre and "The finding" not in post
+    assert post == "Five followed."
+    assert RG.passage_context("", 0, 0) == ("", "")
+
+
+def test_the_gate_shows_each_passage_with_greyed_context_from_the_card_text(run, monkeypatch):
+    from rabbithole import gate as RG
+    monkeypatch.setattr(RG, "pick_sample", lambda conf, seed, n=0, per_paper=0, prefer=None:
+                        [r for r in conf if r["id"] == "alpha2020#2"])
+    _all_steps(run)
+    page = RG.build(run.project, cfg=run.cfg, short="Proj").read_text()
+    card = page[page.index("<div class=card>"):]
+    card = card[:card.index("</div></div></div>")]
+    ev = re.search(r"<span class=ev>(.*?)</span>", card).group(1)
+    assert "Firms with partners grow faster" in ev                     # the passage the verifiers judged
+    pre, post = re.findall(r"<span class=ctx>(.*?)</span>", card)
+    assert "Smith (2006) found that venture capital" in pre            # the set-up before it
+    assert post.startswith("Larger firms receive more public money")
+    assert card.index(pre) < card.index(ev) < card.index(post)
+    assert "read in its context, say the claim?" in card and "context\nthey did not see" in page
