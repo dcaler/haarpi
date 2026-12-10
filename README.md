@@ -214,7 +214,8 @@ against the project's topics, which the opening cycle settles with the person fi
 A person then spends about 40 minutes at the **gate**, whatever the size of the corpus:
 - the contribution map;
 - a sample of 25 confirmed claims beside their evidence, judged for whether the evidence
-  says the claim and whether it is the paper's own;
+  says the claim and whether it is the paper's own (each passage is shown inside a few greyed
+  sentences of its context, which the verifiers did not see, for a claim that leans on set-up);
 - the confirmed claims under each topic, to say what a reader of the field would expect and
   not find.
 
