@@ -115,7 +115,7 @@
 #     level the producer reaches; keep any absolute floor as a SOFT sanity bound only. Where an absolute
 #     number is unavoidable, MEASURE it with a reference/pilot and derive the constant (freeze the
 #     measurement + tolerance, self-checked against the pilot), not a hand-guess. See the freeze-review
-#     step in PLANNING.md and run `raster freeze-review` before `queue`.
+#     step in PLANNING.md; the chain's `freeze-review` gate runs it after Phase 0.
 #   * Emit deliverable PATHS RELATIVE TO code/ — NEVER prefixed with code/. The doer roots writes
 #     under code/, so a code/-prefixed path would double (code/code/...); it strips a spurious
 #     leading code/ defensively, but don't author the smell. (IMPLEMENT deliverables live under

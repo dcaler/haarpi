@@ -114,8 +114,9 @@ is self-contained and cross-linked; additions are lettered cumulatively (I…XX)
 > raster concentrates correctness risk in one LLM-authored step (Phase-0 freeze); across a whole project
 > the *costly* failures were frozen-layer defects, not implementation defects. This corpus is really a
 > **freeze-review checklist** — run its four properties (red-before-green per deliverable, per-assertion
-> satisfiability, producer-correspondence, sibling/gate assumption sweep) over the frozen tests *before*
-> `queue`, and fall back to the symptom index below during a build.
+> satisfiability, producer-correspondence, sibling/gate assumption sweep) over the frozen tests after
+> Phase 0 and *before* any implementation (the `freeze-review` gate `raster queue` puts in the chain), and
+> fall back to the symptom index below during a build.
 
 **False greens — a test passes but proves nothing**
 - [`false_green_guidance.md`](./false_green_guidance.md) — a green test you distrust: skip-on-`ImportError`, a re-stubbed algorithm passing by tolerance luck, an unsatisfiable framework built to never fail.

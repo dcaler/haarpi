@@ -22,6 +22,9 @@ PLAN_PROMPT = (
     "brief (code/raster.yaml `brief:`) and the project's materials (litReview/, paper/, root files). "
     "Then design DESIGN.md and tasks.yaml interactively with me, and write the generated one-line "
     "`description:` into code/raster.yaml. If there is no design/ prereg, fall back to the brief. "
+    "Never run GPU work from this session, in the foreground or the background: no `raster build` "
+    "(except --dry-run), no `raster test`, no script looping over tasks. Phase 0 and the build run "
+    "only as the trundlr chain `raster queue` submits, which is this session's last act. "
     "Start by reading PLANNING.md."
 )
 
