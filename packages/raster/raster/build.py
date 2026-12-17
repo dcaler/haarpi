@@ -10,7 +10,7 @@ debug a single task.
 import os
 import time
 
-from raster import execlib, ollama
+from raster import execlib, ollama, worktree
 from raster.runlog import fmt_secs, log
 from raster.spec import authoring_owners, find_task, load_project
 
@@ -77,6 +77,22 @@ def run_build(args) -> int:
         print(execlib.build_prompt(project, module, task, authoring))
         return 0
 
+    # Its own checkout of main, so builds can run side by side (raster/worktree.py).
+    main = project
+    wt = worktree.open_for(project, args.task)
+    rc = 1
+    try:
+        rc = _attempts(wt or project, main, args, module, task, authoring, ladder, start,
+                       unit_cmd, owners, stub_pkg)
+        return rc
+    finally:
+        if wt is not None:
+            worktree.close(main, wt, keep=rc != 0)
+
+
+def _attempts(project, main, args, module, task, authoring, ladder, start, unit_cmd, owners,
+              stub_pkg) -> int:
+    """The bounded repair loop, in `project.code` (a worktree, or the shared code/)."""
     max_attempts = args.max_attempts or MAX_ATTEMPTS
     host = project.ollama_host()
     start_key, _ = resolve_rung(ladder, start, task, authoring, project.meta)
@@ -165,8 +181,13 @@ def run_build(args) -> int:
                 f"(see `raster lint`).")
         if ok:
             kind = "author tests" if authoring else "implement"
-            execlib.git_commit_push(project, f"{args.task} ({kind}): {task['title']}\n\n"
-                                             f"Passed {unit_cmd!r} on attempt {attempt}.")
+            msg = f"{args.task} ({kind}): {task['title']}\n\nPassed {unit_cmd!r} on attempt {attempt}."
+            if project is main:
+                execlib.git_commit_push(project, msg)
+            elif not worktree.land(main, project, msg):
+                log(f"FAILED build={args.task}: the test passed, but its commit does not apply onto "
+                    f"main (see above).")
+                return 1
             log(f"DONE build={args.task}: PASS on attempt {attempt}")
             return 0
 

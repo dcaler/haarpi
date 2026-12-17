@@ -144,7 +144,8 @@ def linearize(project, exec_cmd: str) -> list:
             review_inserted = True
         ck = m.get("checkpoint")
         if ck:                           # a review BEFORE this module's tasks run
-            chain.append(_checkpoint_item(m["id"], _checkpoint_text(ck), reviewers))
+            chain.append(dict(_checkpoint_item(m["id"], _checkpoint_text(ck), reviewers),
+                              module=m["id"]))
         for t in m.get("tasks", []) or []:
             authoring = str(t.get("id", "")).startswith("P0")
             saw_authoring = saw_authoring or authoring
@@ -157,6 +158,8 @@ def linearize(project, exec_cmd: str) -> list:
                 "resource": gpu,
                 "resources": [gpu],
                 "kind": "task",
+                "module": m["id"],
+                "depends_on": list(t.get("depends_on") or []),
                 "duration": _budgeted(estimate_hours("task", t.get("worker", "strong"),
                                                      think=think_start, escalates=escalates), t),
             })
@@ -170,12 +173,91 @@ def linearize(project, exec_cmd: str) -> list:
                 "resource": cpu,
                 "resources": [cpu],
                 "kind": "gate",
+                "module": m["id"],
+                "depends_on": list(g.get("depends_on") or []),
                 "duration": _budgeted(estimate_hours("gate", ""), g),
             })
     fck = project.spec.get("final_checkpoint")
     if fck:                              # a whole-system sign-off after the last module
         chain.append(_checkpoint_item("final", _checkpoint_text(fck), reviewers))
     return chain
+
+
+def dependencies(chain: list) -> list[list[int]]:
+    """For each chain item, the earlier items it really waits on (indexes into `chain`).
+
+    The chain used to be one line, each item waiting on the one before, whatever `depends_on`
+    said, so the GPU pool never had two raster tasks to run at once (DigiPros, 2026-12-17). Now:
+    a task waits on what its `depends_on` names, its module's checkpoint, and (an implementation
+    task) the freeze-review gate. A prerequisite in ANOTHER module is reached through that
+    module's gate, when it has one: its work is trusted only once the gate has passed. A gate
+    waits on its module's tasks; a checkpoint on what its module's tasks need from outside it;
+    freeze-review on all of Phase 0; the final checkpoint on every gate. Each build runs in its
+    own worktree (raster/worktree.py), so tasks that do not depend on each other can run side
+    by side."""
+    at = {}
+    for i, c in enumerate(chain):
+        if c["kind"] in ("task", "gate") or c["id"] == "freeze-review":
+            at[c["id"]] = i
+    module_of = {c["id"]: c["module"] for c in chain if c["kind"] == "task"}
+    tasks_of, gate_of, ck_of = {}, {}, {}
+    for i, c in enumerate(chain):
+        if c["kind"] == "task":
+            tasks_of.setdefault(c["module"], []).append(i)
+        elif c["kind"] == "gate" and c.get("module"):
+            gate_of[c["module"]] = i
+        elif c["kind"] == "checkpoint" and c.get("module"):
+            ck_of[c["module"]] = i
+    fr = at.get("freeze-review")
+
+    def resolve(dep: str, mid: str | None) -> list[int]:
+        if dep in module_of:                                  # a task
+            other = module_of[dep]
+            if other != mid and other in gate_of:
+                return [gate_of[other]]
+            return [at[dep]]
+        if dep in at:                                         # a gate (or freeze-review)
+            return [at[dep]]
+        if dep in tasks_of:                                   # a module
+            return [gate_of[dep]] if dep in gate_of else list(tasks_of[dep])
+        return []                                             # unknown: `raster lint` names it
+
+    def external(mid: str) -> list[int]:
+        own = set(tasks_of.get(mid, []))
+        out = []
+        for j in tasks_of.get(mid, []):
+            out += [k for d in chain[j].get("depends_on", []) for k in resolve(d, mid) if k not in own]
+        return out
+
+    deps: list[list[int]] = []
+    for i, c in enumerate(chain):
+        mid = c.get("module")
+        impl = bool(mid) and not str(mid).startswith("P0")
+        if c["kind"] == "task":
+            d = [k for dep in c.get("depends_on", []) for k in resolve(dep, mid)]
+            if mid in ck_of:
+                d.append(ck_of[mid])
+            if impl and fr is not None:
+                d.append(fr)
+        elif c["kind"] == "gate" and c["id"] != "freeze-review":
+            d = list(tasks_of.get(mid, [])) + [k for dep in c.get("depends_on", [])
+                                               for k in resolve(dep, mid)]
+        elif c["id"] == "freeze-review":
+            d = [j for m, js in tasks_of.items() if str(m).startswith("P0") for j in js]
+            d += [g for m, g in gate_of.items() if str(m).startswith("P0")]
+        elif c["kind"] == "checkpoint" and mid:
+            d = external(mid) + ([fr] if impl and fr is not None else [])
+        else:                                                 # the final checkpoint
+            d = list(gate_of.values()) or [j for js in tasks_of.values() for j in js]
+        d = sorted({k for k in d if k != i})
+        if not d and i:
+            d = [i - 1] if c["kind"] == "checkpoint" else []
+        bad = [k for k in d if k > i]
+        if bad:
+            raise ValueError(f"{c['id']} depends on {[chain[k]['id'] for k in bad]}, which come "
+                             f"later in tasks.yaml: order the modules so prerequisites come first")
+        deps.append(d)
+    return deps
 
 
 def run_queue(args) -> int:
@@ -193,12 +275,18 @@ def run_queue(args) -> int:
               "  Checkpoints will be queued with no reviewer resources — they still block "
               "downstream, but won't show up as anyone's task. Set both to fix.")
 
+    try:
+        deps = dependencies(chain)
+    except ValueError as e:
+        print(f"[raster queue] {e}")
+        return 1
+
     if args.dry_run:
         total = sum(c["duration"] for c in chain)
         print(f"{len(chain)} tasks ({len(checkpoints)} checkpoint(s), ~{total:.2f}h), "
               f"exec_cmd={exec_cmd!r}:\n")
         for i, c in enumerate(chain):
-            dep = chain[i - 1]["id"] if i else "—"
+            dep = ",".join(chain[k]["id"] for k in deps[i]) or "—"
             resv = ",".join(map(str, c.get("resources") or [])) or "—"
             cmd = c["command"] or "MANUAL REVIEW (human+claude) — blocks until signed off"
             print(f"  {c['title']:26} res={resv:5}  {c['duration']:.2f}h  "
@@ -234,7 +322,8 @@ def run_queue(args) -> int:
         print(f"[raster queue] warning: could not set project_directory: {e}")
 
     prev_id = None
-    for c in chain:
+    ids: list[int] = []
+    for i, c in enumerate(chain):
         try:
             created = trundlr.create_task(api, {
                 "title": c["title"],
@@ -242,7 +331,7 @@ def run_queue(args) -> int:
                 "command": c["command"],          # null for checkpoints => no runner claims it
                 "project_id": pid,
                 "resource_ids": c.get("resources") or [c["resource"]],
-                "depends_on_ids": [prev_id] if prev_id else [],
+                "depends_on_ids": [ids[k] for k in deps[i]],
                 "duration": c["duration"],
                 "status": "todo",
             })
@@ -253,6 +342,7 @@ def run_queue(args) -> int:
                   f"tasks were created; fix the cause and re-run.")
             return 1
         prev_id = created["id"]
+        ids.append(prev_id)
         print(f"[raster queue] created #{prev_id:<4} {c['title']}")
 
     print(f"[raster queue] done — {len(chain)} tasks chained under project {pid}")

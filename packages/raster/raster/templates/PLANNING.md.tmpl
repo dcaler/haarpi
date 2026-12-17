@@ -221,9 +221,11 @@ in `tasks.yaml`. Rules that make a spec **valid** (get these right or the build 
   path (resolved from the test file) and loaded through the **real loader**, not re-encoded inline;
   `raster lint` flags a build task whose frozen test never references its non-`.py` deliverable, and the
   freeze→impl checkpoint should confirm each deliverable's test fails at HEAD.
-- **`depends_on`** encodes the DAG; `raster queue` linearizes it into a single-parent
-  trundlr chain, so a failure auto-blocks everything downstream. Order tasks so each
-  depends on what it actually needs.
+- **`depends_on`** encodes the DAG, and `raster queue` queues it as one: each task waits on
+  exactly what it names (a prerequisite in another module through that module's gate), and
+  tasks that do not depend on each other run side by side on the GPU pool, each in its own
+  worktree. A failure still blocks everything downstream of it. So list only REAL
+  prerequisites: a task chained to its neighbour out of habit serialises the whole build.
 - **worker** = each task's STARTING tier on `meta.ladder`. Assign it by **cost-of-error,
   not difficulty** (see *Tiering* below).
 - Mirror `runtime_deps` into `meta.runtime_deps`.
