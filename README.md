@@ -490,11 +490,14 @@ it exists.
 
 ### 3 · Model building — raster
 
-A live session authors `DESIGN.md` and checks the plan, then decomposes it into
-tasks and freezes the test suite. From there a local-LLM doer implements each
-task against its frozen unit test, climbing an escalation ladder on repeated
-failure rather than editing the tests to pass. Module gates keep the frozen tree
-green as modules land.
+A live session authors `DESIGN.md` and decomposes it into tasks (`tasks.yaml`); it
+runs nothing on the GPU, and its last act is `raster queue`, which puts the tasks on
+trundlr as a graph of their real prerequisites. The queued Phase 0 freezes the test
+suite, and a `freeze-review` gate checks it before any implementation runs. From there a
+local-LLM doer implements each task against its frozen unit test, climbing an escalation
+ladder on repeated failure rather than editing the tests to pass. Tasks that do not depend
+on each other run side by side on the GPU pool, each in its own git worktree, and land on
+main only when green. Module gates keep the frozen tree green as modules land.
 
 The tests are written first and frozen because the alternative — a model that
 can edit its own acceptance criteria — has exactly one failure mode and it is

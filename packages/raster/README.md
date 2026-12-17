@@ -12,7 +12,7 @@ using local LLM workers via Ollama, orchestrated by trundlr.
 ```
 raster init           ▸ scaffold code/, its git repo, design-doc stubs (asks for a build brief)
 raster plan           ▸ launch an interactive Claude session that authors DESIGN.md + tasks.yaml
-raster queue          ▸ linearize tasks.yaml -> submit the trundlr build chain
+raster queue          ▸ tasks.yaml's depends_on -> a trundlr task graph (independent tasks run side by side)
 raster build <id>     ▸ run one coding task (LLM implements/authors vs the frozen test)
 raster test  <id>     ▸ run a gate or a unit-test assessment (no LLM)
 ```
@@ -77,7 +77,7 @@ and leads the design with you, producing `DESIGN.md` and `tasks.yaml`. (Use
 Once `tasks.yaml` has modules (from `raster plan`):
 
 ```bash
-raster queue --dry-run          # preview the linearized chain
+raster queue --dry-run          # preview the task graph (each task's prerequisites)
 raster queue                    # submit it to trundlr (needs trundlr.project_id)
 
 # or drive a single task/gate by hand (also what the trundlr runner invokes):
