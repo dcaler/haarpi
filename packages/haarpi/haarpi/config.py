@@ -91,6 +91,27 @@ confirm_tiers = []
 # Per-tool overrides of any section above, e.g.:
 # [tools.raster.ollama]
 # coordinator = "qwen3.6:27b-32k"
+
+# ── the model table (haarpi/models.py) ───────────────────────────────────────
+# Installed candidates and their family. Windows (max_ctx, per lane: "card" = one P40,
+# "cards" = both) and the [[ladders.<role>]] rungs are set from measurement — the raster
+# bake-off — not guessed. With none set, an agent uses its own default.
+[catalog."qwen3.6:27b"]
+family = "qwen"
+[catalog."qwen3.8:27b"]
+family = "qwen"
+[catalog."gemma4:31b-it-q4_K_M"]
+family = "gemma"
+[catalog."gpt-oss:20b"]
+family = "gpt-oss"
+[catalog."llama3.3:latest"]
+family = "llama"          # 70b: both cards only
+[catalog."olmo-3.1:32b-think"]
+family = "olmo"
+[catalog."nemotron3:33b"]
+family = "nemotron"
+[catalog."granite4.2:30b"]
+family = "granite"
 """
 
 
