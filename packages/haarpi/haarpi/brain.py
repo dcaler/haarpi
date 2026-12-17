@@ -88,6 +88,11 @@ HEARTBEAT_SECS = 300
 # parameter count — see pick_num_ctx.
 CHARS_PER_TOKEN = _env_int("CHARS_PER_TOKEN", 4)
 OUTPUT_HEADROOM_TOKENS = _env_int("OUTPUT_HEADROOM_TOKENS", 4096)
+# Reasoning shares the window with the reply. raster's P0.T0 reasoned 23-31k chars (~6-8k
+# tokens) before writing, in a window sized for prompt + 4k of output: two of its three
+# attempts were cut off mid-file (DigiPros, 2026-12-17). A call with reasoning on gets this
+# much more room.
+REASONING_HEADROOM_TOKENS = _env_int("REASONING_HEADROOM_TOKENS", 12288)
 MIN_NUM_CTX = _env_int("MIN_NUM_CTX", 4096)
 MAX_NUM_CTX = _env_int("MAX_NUM_CTX", 32768)
 
@@ -120,6 +125,20 @@ def ensure_ollama(url: str, tool: str = "haarpi") -> bool:
         return False
     log(f"  [ollama back] after {fmt_secs(time.monotonic() - t0)}", tool)
     return True
+
+
+class ContextOverflow(RuntimeError):
+    """The reply ran out of window: Ollama stopped because prompt + reasoning + output filled
+    num_ctx. What arrived is a fragment (a file cut off mid-way, a JSON object never closed),
+    so it is never returned as if it were the answer. `chat` retries with a bigger window
+    first; this reaches the caller only when even MAX_NUM_CTX could not hold it."""
+
+    def __init__(self, model: str, num_ctx: int, prompt_tokens, output_tokens, partial: str):
+        self.model, self.num_ctx = model, num_ctx
+        self.prompt_tokens, self.output_tokens, self.partial = prompt_tokens, output_tokens, partial
+        super().__init__(f"context overflow: {model} filled num_ctx={num_ctx} "
+                         f"(prompt {prompt_tokens} + generated {output_tokens} tokens) "
+                         f"before finishing; {len(partial)} output chars arrived")
 
 
 class OllamaOutage(ConnectionError):
@@ -214,6 +233,22 @@ def normalize_host(raw: str) -> str:
     return urlunsplit((parts.scheme or "http", f"{host}:{port}", parts.path, "", ""))
 
 
+def reply_room(think) -> int:
+    """Tokens a call must leave free for its reply: output, plus reasoning when it is on."""
+    on = think not in (None, False) and str(think).lower() not in ("false", "0", "no", "")
+    return OUTPUT_HEADROOM_TOKENS + (REASONING_HEADROOM_TOKENS if on else 0)
+
+
+def overflowed(final: dict, num_ctx: int) -> bool:
+    """Did generation stop because the window was full? Ollama says so in `done_reason`
+    ("length"); a server that does not, or that shifts context instead, still shows it in its
+    counts reaching the window."""
+    if str(final.get("done_reason") or "").lower() == "length":
+        return True
+    used = (final.get("prompt_eval_count") or 0) + (final.get("eval_count") or 0)
+    return bool(num_ctx) and used >= num_ctx - 8
+
+
 def _fit_explicit_ctx(prompt_chars: int, num_ctx: int, model: str, tool: str) -> int:
     """The window an explicitly-sized call should actually use. GROWS to fit the prompt.
 
@@ -265,6 +300,7 @@ def _stream_once(host: str, model: str, payload: dict, label: str, tool: str,
     start = last_beat = time.monotonic()
     first_content_at = None
     final: dict = {}
+    num_ctx = (payload.get("options") or {}).get("num_ctx") or 0
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         for line in resp:
             line = line.strip()
@@ -297,6 +333,12 @@ def _stream_once(host: str, model: str, payload: dict, label: str, tool: str,
         raise OllamaOutage(f"ollama stream ended before done "
                            f"({sum(len(c) for c in chunks)} chars received)")
     text = "".join(chunks)
+    if overflowed(final, num_ctx):
+        log(f"  ollama {model} {label}: CUT OFF — the window (num_ctx={num_ctx}) filled after "
+            f"{final.get('prompt_eval_count')} prompt + {final.get('eval_count')} generated "
+            f"tokens ({think_chars} reasoning chars, {len(text)} output chars)", tool)
+        raise ContextOverflow(model, num_ctx, final.get("prompt_eval_count"),
+                              final.get("eval_count"), text)
     dur = time.monotonic() - start
     n_tok = final.get("eval_count")
     tps = f"{n_tok / dur:.1f} tok/s" if n_tok and dur else "?"
@@ -317,9 +359,10 @@ def chat(host: str, model: str, messages: list, *, label: str = "",
     timeout = timeout or OLLAMA_TIMEOUT
     prompt_chars = sum(len(m.get("content", "")) for m in messages)
 
+    room = reply_room(think)
     if num_ctx is None:
-        num_ctx = pick_num_ctx(prompt_chars)
-        need = estimate_tokens(prompt_chars) + OUTPUT_HEADROOM_TOKENS
+        num_ctx = pick_num_ctx(prompt_chars, room)
+        need = estimate_tokens(prompt_chars) + room
         if need > MAX_NUM_CTX:
             # the reply shares the window, so prompt+output must FIT or the context
             # silently truncates (mysterious quality drop, no error). Say so loudly.
@@ -329,6 +372,14 @@ def chat(host: str, model: str, messages: list, *, label: str = "",
                 f"num_ctx).", tool)
     else:
         num_ctx = _fit_explicit_ctx(prompt_chars, num_ctx, model, tool)
+        # The explicit path's reserve covers a plain reply; reasoning needs its own share.
+        if (room > OUTPUT_HEADROOM_TOKENS and num_ctx < MAX_NUM_CTX
+                and estimate_tokens(prompt_chars) + room > num_ctx):
+            grown = pick_num_ctx(prompt_chars, room)
+            if grown > num_ctx:
+                log(f"  num_ctx={num_ctx} leaves too little room for the reply and its "
+                    f"reasoning — raising to {grown}", tool)
+                num_ctx = grown
 
     log(f"→ ollama {model} {label}: requesting (prompt {prompt_chars} chars "
         f"~{estimate_tokens(prompt_chars)} tok, num_ctx={num_ctx}), "
@@ -349,6 +400,16 @@ def chat(host: str, model: str, messages: list, *, label: str = "",
     while True:
         try:
             return _stream_once(host, model, payload, label, tool, timeout)
+        except ContextOverflow:
+            # A cut-off reply is retried with MORE ROOM, never resent as it was: the same
+            # window fills the same way. At the cap it goes to the caller, who must ask for
+            # less (split the task) — more attempts cannot fix it.
+            cur = payload["options"]["num_ctx"]
+            if cur >= MAX_NUM_CTX:
+                raise
+            payload["options"]["num_ctx"] = min(cur * 2, MAX_NUM_CTX)
+            log(f"  ollama {model}: retrying with num_ctx={payload['options']['num_ctx']}", tool)
+            continue
         except Exception as e:  # noqa: BLE001
             if is_outage(e) and ride_out_outage(host, e, outages, f"{model} {label}".strip(),
                                                 tool):
