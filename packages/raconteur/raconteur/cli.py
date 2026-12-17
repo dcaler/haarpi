@@ -79,6 +79,10 @@ def main() -> None:
         help="which venue this outline is FOR (default: the one selected venue; "
              "required when several are selected)",
     )
+    notes_p = sub.add_parser(
+        "notes", help="check the project's notes against the newest outline draft")
+    notes_p.add_argument("--venue", metavar="SLUG", default="",
+                         help="whose outline to check (default: the one selected venue)")
     paper_p = sub.add_parser("draft", aliases=["paper"], help="write a fresh draft or redline your revision")
     paper_p.add_argument(
         "--venue", metavar="SLUG", default="",
@@ -115,7 +119,7 @@ def main() -> None:
     project_dir = Path(args.dir).resolve()
 
     if args.command in ("style", "venue", "onepager", "skeleton", "outline",
-                        "paper", "draft", "focus"):
+                        "notes", "paper", "draft", "focus"):
         from .config import GlobalConfig
         gcfg = GlobalConfig.load()
         if not _check_ollama(gcfg.ollama_url):
@@ -144,6 +148,9 @@ def main() -> None:
         case "outline":
             from .outline import run
             run(project_dir, venue=args.venue)
+        case "notes":
+            from .notes_check import run
+            sys.exit(run(project_dir, venue=args.venue))
         case "paper" | "draft":
             from .paper import run
             run(project_dir, resynth=args.resynth, venue=args.venue)

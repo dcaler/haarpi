@@ -520,7 +520,9 @@ released before the next begins.
   structure is planned.
 - **skeleton** then **outline** — phase one plans the sections, subsections, and
   the words each can afford; phase two adds the content beats to the *approved*
-  skeleton.
+  skeleton. After every outline, `notes` checks the trundlr project's notes against it
+  (addressed, partly, or not) and writes `<outline>.notes.md` beside it; the outline's
+  review task names that file. It never blocks: a note may be out of scope on purpose.
 - **draft** — the full manuscript, written from the releases upstream.
 
 At every rung the same four routes apply, and only where they re-enter differs: a prose

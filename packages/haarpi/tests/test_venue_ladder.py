@@ -163,7 +163,7 @@ def test_the_outline_is_written_in_two_gated_phases():
     assert PAPER_LADDER["skeleton"][0] == "outline"
     assert PAPER_LADDER["outline"][0] == "draft"
     # each phase is followed by a human redline before the next runs
-    assert PAPER_LADDER["skeleton"][1] == "comment"
+    assert PAPER_LADDER["skeleton"][-1] == "comment"
     assert STAGE_STEPS["paper"]["skeleton"].command == "haarpi raconteur skeleton"
 
 

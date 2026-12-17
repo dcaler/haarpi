@@ -246,6 +246,12 @@ STAGE_STEPS: dict[str, dict[str, Step]] = {
                          "each can afford.", resource="gpu"),
         "outline":  Step("haarpi raconteur outline", 1.0,
                          "Phase two: add the content beats to the approved skeleton.", resource="gpu"),
+        # After every outline: the trundlr project's notes, checked against it (Cale,
+        # 2026-12-17). It writes `<outline>.notes.md` and names it on the review task; it
+        # never blocks, since a note may be out of this paper's scope on purpose.
+        "notes":    Step("haarpi raconteur notes", 0.2,
+                         "Check the project's notes against the new outline: addressed, "
+                         "partly, or not.", resource="gpu"),
         "draft":    Step("haarpi raconteur draft", 3.0,
                          "Write the full paper from the outline and upstream releases.", resource="gpu"),
         "comment":  Step(None, 0.25, "Review the new draft and annotate it.", resource="human"),
@@ -465,7 +471,7 @@ PAPER_LADDER: dict[str, list[str]] = {
     # headings only, which is enough to compute the whole word plan — each section's share,
     # and therefore how many paragraphs each subsection can afford. Approving THAT is cheap;
     # discovering it after a draft has been written from it costs 4.5 GPU-hours.
-    "skeleton": ["outline", "comment"],
+    "skeleton": ["outline", "notes", "comment"],
     "outline":  ["draft", "comment"],
 }
 
@@ -483,8 +489,8 @@ PAPER_DELIVERABLE_TIERS: dict[str, dict[str, list[str]]] = {
                                 "litreview:build", "litreview:cards-plan"],
     },
     "outline": {
-        "cosmetic":   ["outline", "comment"],
-        "structural": ["outline", "comment"],
+        "cosmetic":   ["outline", "notes", "comment"],
+        "structural": ["outline", "notes", "comment"],
         "narrative":  ["recut", "comment"],
         "upstream_literature": ["litreview:gather", "litreview:collect", "litreview:audit",
                                 "litreview:build", "litreview:cards-plan"],
@@ -961,7 +967,7 @@ def next_cycle(titles: list[str], stage: str, venue: str = "") -> int:
 # deck that presents it. A deck lives in `slides/<venue>/` for the same reason a manuscript lives
 # in `paper/<venue>/`: the venue is what the work is FOR, and the presentation format is a property
 # of the talk rather than a way to find it.
-_VENUE_AWARE = re.compile(r"(raconteur (outline|draft|paper|package)|razzle (deck|render|illustrate))\b")
+_VENUE_AWARE = re.compile(r"(raconteur (outline|notes|draft|paper|package)|razzle (deck|render|illustrate))\b")
 
 
 def _venued(command: str | None, venue: str) -> str | None:

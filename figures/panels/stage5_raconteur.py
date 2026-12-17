@@ -5,7 +5,7 @@ from _emitter import GREEN  # noqa: F401  (used by OPTS)
 STAGE = "paper"
 COVERS = {
  "onepager": "onepager", "venue": "venue", "skeleton": "skeleton",
- "outline": "outline", "draft": "draft",
+ "outline": "outline", "notes": "notes", "draft": "draft",
  "comment": ("comm1", "comm2", "comm3"),
  "revise": "l_cosmetic", "recut": "l_recut",
 }
@@ -21,6 +21,7 @@ ROWS = [
  ("pick",    None,         None),       #  │
  ("skeleton", None,        "a_skel"),   #  │
  ("outline", "l_cosmetic", "a_out"),    #  │
+ ("notes",   None,         "a_notes"),  #  │
  ("comm2",   None,         None),       #  │
  ("gate2",   None,         None),       #  │
  ("rel2",    None,         "a_mint_out"),       #  │
@@ -30,7 +31,7 @@ ROWS = [
  ("rel3",    None,         "a_mint"),
  ("package", None,         "a_sub"),
 ]
-BAND = [(1, 2), (5, 9), (12, 13)]   # one band per gate cycle
+BAND = [(1, 2), (5, 10), (13, 14)]   # one band per gate cycle
 
 _G = "purple"
 SPINE = {
@@ -49,6 +50,8 @@ SPINE = {
                         "words each can afford"),
  "outline": ("indigo", "raconteur outline  →  phase two: the content beats, written onto the "
                        "APPROVED skeleton"),
+ "notes": ("indigo", "raconteur notes  →  the project's notes on the board, checked against the "
+                     "outline: addressed, partly, or not. It never blocks; the review task names it"),
  "comm2": ("amber", "comment: the Human redlines the outline (or asks to refine one section)"),
  "gate2": (_G, "haarpi next  →  cosmetic and structural both re-run `outline`; a narrative "
                "objection goes back to the one-pager"),
@@ -82,6 +85,7 @@ ARTS = {
  "a_venue": ["the venue slate"],
  "a_skel":  ["the skeleton", "(sections + word budget)"],
  "a_out":   ["the outline .docx"],
+ "a_notes": ["the notes check", "(beside the outline)"],
  "a_ms":    ["the manuscript .docx"],
  "a_mint_op":  ["the minted one-pager"],
  "a_mint_out": ["the minted outline"],
@@ -89,7 +93,7 @@ ARTS = {
  "a_sub":   ["the venue submission", "(assembled + compiled)"],
 }
 MAKES = [("onepager","a_op"), ("venue","a_venue"), ("skeleton","a_skel"),
-         ("outline","a_out"), ("draft","a_ms"), ("rel1","a_mint_op"), ("rel2","a_mint_out"),
+         ("outline","a_out"), ("notes","a_notes"), ("draft","a_ms"), ("rel1","a_mint_op"), ("rel2","a_mint_out"),
          ("rel3","a_mint"), ("package","a_sub")]
 
 OPTS = {"gate_exits": {"gate1": 0, "gate2": 1, "gate3": 2},
