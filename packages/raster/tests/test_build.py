@@ -1234,3 +1234,14 @@ def test_cli_queue_dry_run(tmp_path, monkeypatch, capsys):
     assert main(["queue", "--dir", str(root), "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "raster build P0.M0" in out and "raster test G0" in out
+
+
+def test_the_runners_card_address_wins_over_the_spec_pin(tmp_path, monkeypatch):
+    """A pool task on GPU 1 gets OLLAMA_URL=:11435 from its runner; the spec pins :11434. The
+    runner's card must win, or the task runs on card 0 while its own card idles (2026-12-17)."""
+    p = make_project(tmp_path)
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    monkeypatch.setenv("OLLAMA_URL", "http://localhost:11435")
+    assert p.ollama_host() == "http://localhost:11435"
+    monkeypatch.delenv("OLLAMA_URL")
+    assert p.ollama_host() == "http://localhost:11434"          # by hand: the spec's address

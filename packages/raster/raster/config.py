@@ -24,7 +24,7 @@ class Config:
     strong_model: str = "qwen3.6:27b-16k"
     worker_model: str = "llama3.1:8b"
     trundlr_api: str = "http://100.87.86.57:8251"
-    gpu_resource: int = 2
+    gpu_resource: int = 9          # the GPU pool (either card), not card 0 alone
     cpu_resource: int = 3
     human_resource: int = 0
     claude_resource: int = 0

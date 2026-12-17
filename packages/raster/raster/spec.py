@@ -47,8 +47,12 @@ class Project:
         return t.get("project_id") or self.meta.get("trundlr_project_id")
 
     def ollama_host(self) -> str:
-        # the runner sets OLLAMA_HOST to the bind address; prefer it, then spec, then config.
-        return (os.environ.get("OLLAMA_HOST")
+        # The trundlr runner names its card's Ollama in OLLAMA_URL (GPU 0 :11434, GPU 1 :11435,
+        # both :11436). It comes first: a task the pool gives to GPU 1 must not send its calls to
+        # the spec's pinned card-0 address, where it collides with whatever runs there while
+        # its own card sits idle (2026-12-17). Then OLLAMA_HOST, the spec, the machine config.
+        return (os.environ.get("OLLAMA_URL")
+                or os.environ.get("OLLAMA_HOST")
                 or self.execution.get("ollama_host")
                 or self.cfg.ollama_url)
 
