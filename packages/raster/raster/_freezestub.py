@@ -9,9 +9,13 @@ cannot satisfy (the import is required; no edit fixes it) — a silent, think-bu
 This installs a meta-path finder that resolves the product package to a permissive dummy
 so collection proceeds, WITHOUT ever masking a real broken import:
 
-  * Fallback-only — appended to the END of sys.meta_path (lowest precedence), and it
-    no-ops entirely if the real product package is already importable. The moment real
-    code exists it always wins; the stub never fires.
+  * Fallback-only — appended to the END of sys.meta_path (lowest precedence), so it is
+    asked only after every real finder has failed, module by module. A real module always
+    wins; a real module that is broken still fails (it is FOUND, so the stub is never asked).
+    It used to switch off entirely when the package ROOT existed — but `raster init` creates
+    the root, so `from digipros.coding import …` failed collection with only
+    `digipros/__init__.py` on disk, and DigiPros' P0.T0 was stopped as a "configuration
+    fault" (2236, 2026-12-17). Now a missing module of a real package is stubbed too.
   * Phase-scoped — raster sets RASTER_STUB_PACKAGE and loads this plugin only for
     freeze-phase collects (P0.* authoring + a `--collect-only` freeze gate), never for an
     implementation gate, so it cannot make a post-impl gate pass vacuously.
@@ -21,7 +25,6 @@ enough: `from pkg.sub import Name` resolves and module-level decorators referenc
 won't explode.
 """
 
-import importlib.util
 import os
 import sys
 import types
@@ -74,11 +77,6 @@ class _StubFinder:
 def _install() -> None:
     root = os.environ.get("RASTER_STUB_PACKAGE", "").strip()
     if not root:
-        return
-    try:                                 # real package already importable -> never stub it
-        if importlib.util.find_spec(root) is not None:
-            return
-    except Exception:                    # a broken real package: don't mask it either
         return
     if not any(isinstance(f, _StubFinder) and f.root == root for f in sys.meta_path):
         sys.meta_path.append(_StubFinder(root))   # APPEND => lowest precedence (fallback-only)

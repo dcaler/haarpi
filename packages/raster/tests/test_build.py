@@ -1245,3 +1245,31 @@ def test_the_runners_card_address_wins_over_the_spec_pin(tmp_path, monkeypatch):
     assert p.ollama_host() == "http://localhost:11435"
     monkeypatch.delenv("OLLAMA_URL")
     assert p.ollama_host() == "http://localhost:11434"          # by hand: the spec's address
+
+
+def test_freeze_stub_covers_a_missing_module_of_a_real_package(tmp_path):
+    """`raster init` creates the package root, so Phase 0 runs with `pkg/__init__.py` on disk
+    and none of its modules. A frozen test's `from pkg.coding import X` must still collect;
+    the real root stays real, and a real but broken module still fails (DigiPros 2236)."""
+    import importlib
+    import pytest as _pytest
+    from raster._freezestub import _StubFinder
+    pkg = tmp_path / "realpkg_xyz"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("REAL = True\n")
+    (pkg / "broken.py").write_text("def oops(:\n")
+    sys.path.insert(0, str(tmp_path))
+    finder = _StubFinder("realpkg_xyz")
+    sys.meta_path.append(finder)
+    try:
+        root = importlib.import_module("realpkg_xyz")
+        assert root.REAL is True                                  # the real root, not a dummy
+        from realpkg_xyz.coding import CodedLife                  # missing module: stubbed
+        assert callable(CodedLife)
+        with _pytest.raises(SyntaxError):
+            importlib.import_module("realpkg_xyz.broken")         # real and broken: not masked
+    finally:
+        sys.meta_path.remove(finder)
+        sys.path.remove(str(tmp_path))
+        for k in [k for k in sys.modules if k.startswith("realpkg_xyz")]:
+            del sys.modules[k]
