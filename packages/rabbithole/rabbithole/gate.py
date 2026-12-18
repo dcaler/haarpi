@@ -186,6 +186,11 @@ def _slips_block(close: dict) -> str:
             "<p class=small>No kind gets past both verifiers often enough to hold the release. The line is more "
             "than 1 in 10, even at the low end of the 95% interval. Counts in red are planted claims that got "
             "through; with so few planted, the interval says how far the true rate could be from the count.</p>")
+    un = close.get("unanswered") or {}
+    if un:
+        head = (f"<p class=small><b class=bad>Not measured:</b> {esc(', '.join(f'{c}: {n}' for c, n in un.items()))} "
+                "verifier answers to planted claims are missing or answer an earlier planting. Re-run the "
+                "verifier steps before reading these tables.</p>") + head
     out = [head, "<p class=small>Each check below is tested on <b>its own</b> planted claims, so each table says "
            "how leaky that one check is alone. A real claim has to pass every check in turn; the last table "
            "follows the step-2 plants that got through on into the next checks, as a real claim would go.</p>"]

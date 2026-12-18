@@ -502,3 +502,30 @@ def test_the_gate_shows_each_check_on_its_own_plants_then_the_end_to_end_table(r
     assert "its own</b> planted claims" in page and "Got past every check" in page
     assert page.index(GT.CHECKS["step 2b"].replace("'", "&#x27;")) < page.index("End to end")
     assert "Not measured" in GT._slips_block(dict(s, end_to_end=None))
+
+
+def test_a_replanted_canary_is_asked_again_not_scored_on_the_old_ones_answer(run, monkeypatch):
+    """FirmPathways 1927: canaries re-made after the claims changed kept their ids, and the old
+    canaries' answers were read as theirs."""
+    _all_steps(run)
+    can = run.load("canaries")
+    first = sorted(can["S2"])[0]
+    can["S2"][first] = dict(can["S2"][first], claim="Public grants decrease the survival of young firms.")
+    run.dump("canaries", can)
+    s = G.close(run.project, cfg=run.cfg)
+    assert s["unanswered"] == {"step 2": len(run.cfg.verifiers)}
+    from rabbithole import gate as GT
+    assert "Not measured:" in GT._slips_block(s)
+    assert all(G.need(run.project, cfg=run.cfg)["reread"][m] == 1 for m in run.cfg.verifiers)
+
+    asked = []
+
+    class Counting(FakeBrain):
+        def coordinator(self, prompt, system="", think=True, num_ctx=16384):
+            asked.append(system)
+            return super().coordinator(prompt, system, think, num_ctx)
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: Counting())
+    for m in run.cfg.verifiers:
+        G.reread(run.project, m, cfg=run.cfg)
+    assert asked == [P.REREAD_SYS] * len(run.cfg.verifiers)        # only the changed canary
+    assert G.close(run.project, cfg=run.cfg)["unanswered"] == {}

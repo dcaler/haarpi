@@ -277,10 +277,15 @@ def need(project_dir=".", cfg=None) -> dict:
                 out[s][m] += due
         if verify_due:
             reverify.add(ck)
-    # this run's canaries are answered in the same steps: an unread one is work for that step
-    for s in ("reread", "confirm", "own"):
+    # this run's canaries are answered in the same steps: an unread one, or one with no answer
+    # to what it now asks, is work for that step
+    allcan = run.load("canaries")
+    for s, plants in (("reread", allcan.get("S2") or {}), ("confirm", allcan.get("S4") or {}),
+                      ("own", allcan.get("cited") or {})):
         for m in run.cfg.verifiers:
-            if not out[s][m] and any(unread(v, s) for v in run.load(f"canary_{s}", m).values()):
+            got = run.load(f"canary_{s}", m)
+            if not out[s][m] and (any(unread(v, s) for v in got.values())
+                                  or any(canary_answer(got, k, c) is None for k, c in plants.items())):
                 out[s][m] = 1
     # a carried step-2 canary not yet judged is confirm work
     carried = run.load("canaries").get("carried") or {}
@@ -288,7 +293,8 @@ def need(project_dir=".", cfg=None) -> dict:
     for m in V:
         other = V[1] if m == V[0] else V[0]
         got = run.load("canary_confirm", m)
-        if not out["confirm"][m] and any(k not in got for k in carried_items(carried, other)):
+        if not out["confirm"][m] and any(canary_answer(got, k, c) is None
+                                         for k, c in carried_items(carried, other).items()):
             out["confirm"][m] = 1
     # a paper still being verified may confirm claims that no topic score covers yet
     out["topics"] = max(topics_need(run, keys), len(reverify))
@@ -613,6 +619,23 @@ def _answer(form: dict) -> dict:
     return {**form, "v": ANSWER_V}
 
 
+def asked(c: dict) -> str:
+    """What an answer to a canary answered: its paper, its claim and the passages shown. A
+    canary's id says only where it sits in the run's list, so a re-plant after the claims
+    change gives an old id a new canary; an answer whose `asked` differs is to another
+    question and is asked again. FirmPathways' gate 1927 (2026-12-18) scored the 11-24 canaries
+    against the 11-20 ones' answers: 1 of 53 step-2 spans came from the canary's own paper."""
+    import hashlib
+    key = [c.get("paper"), c.get("claim"), [p.get("text") for p in c.get("passages") or []]]
+    return hashlib.sha1(json.dumps(key, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def canary_answer(done: dict, key: str, c: dict) -> dict | None:
+    """The stored answer to this canary as it now stands, or None (none, or one to another)."""
+    f = done.get(key)
+    return f if f is not None and f.get("asked") == asked(c) else None
+
+
 def reread_ok(form: dict | None) -> bool:
     return _low(form, "supported") == "yes" and _low(form, "scope") == "matches"
 
@@ -639,7 +662,10 @@ def reread(project_dir=".", model: str = "", cfg=None) -> None:
         c = can.get(key) or st[key]
         ck = c["paper"]
         done = can_ans if key in can else answers[ck]
-        if key in done and not unread(done[key], "reread"):
+        if key in can:
+            if canary_answer(done, key, c) is not None and not unread(done[key], "reread"):
+                continue
+        elif key in done and not unread(done[key], "reread"):
             continue
         brain = brain or brain_for(run.cfg, model)
         text.setdefault(ck, run.card(ck).text())
@@ -648,6 +674,8 @@ def reread(project_dir=".", model: str = "", cfg=None) -> None:
         authors = "; ".join(map(str, m.get("authors") or []))
         done[key] = _answer(ask(brain, model, f"PAPER: {m['label']}: {m['title']} ({authors})\n\n"
                                 f"STATEMENT\n{_statement(c)}\n\nPAGES\n{shown}", P.REREAD_SYS))
+        if key in can:
+            done[key]["asked"] = asked(c)
         dirty.add("canaries" if key in can else ck)
         n += 1
         if n % SAVE_EVERY == 0:
@@ -757,12 +785,12 @@ def carry(run: "Run", S2: dict, V: tuple) -> dict:
     a2 = {m: run.load("canary_reread", m) for m in V}
     out, texts = {}, {}
     for k, c in sorted(S2.items()):
-        if not all(reread_ok(a2[m].get(k)) for m in V):
+        if not all(reread_ok(canary_answer(a2[m], k, c)) for m in V):
             continue
         full = texts.setdefault(c["paper"], run.card(c["paper"]).text())
         spans = {}
         for m in V:
-            span = str((a2[m].get(k) or {}).get("span") or "").strip()
+            span = str((canary_answer(a2[m], k, c) or {}).get("span") or "").strip()
             spans[m] = {"span": span, **(locate_parts(span, full) if span else
                                          {"passages": [], "dropped": [], "nearest": [], "parts": 0})}
         cid = "carried|" + k.split("|", 1)[1]
@@ -789,7 +817,8 @@ def end_to_end(S2: dict, carried: dict, a4: dict, V: tuple) -> dict | None:
     for cid, c in carried.items():
         if not all(c["spans"].get(m, {}).get("passages") for m in V):
             continue                                    # stopped at step 3, as a real claim would be
-        forms = [a4[j].get(f"{f}|{cid}") for j, f in ((V[0], V[1]), (V[1], V[0]))]
+        forms = [canary_answer(a4[j], f"{f}|{cid}", carried_items({cid: c}, f)[f"{f}|{cid}"])
+                 for j, f in ((V[0], V[1]), (V[1], V[0]))]
         if any(f is None for f in forms):
             return None
         if all(confirm_ok(f) for f in forms):
@@ -854,6 +883,8 @@ def confirm(project_dir=".", model: str = "", cfg=None) -> None:
         if item in can:
             c, ck, done = can[item], can[item]["paper"], can_ans
             claim, ps, key = c["claim"], c["passages"], item
+            if canary_answer(done, key, c) is not None and not unread(done[key], "confirm"):
+                continue
         else:
             ck, key = item.split("\t")
             answers.setdefault(ck, run.card(ck).step("confirm", model))
@@ -861,13 +892,15 @@ def confirm(project_dir=".", model: str = "", cfg=None) -> None:
             cid = key.split("|", 1)[1]
             claim = next(x["claim"] for x in run.card(ck).claims() if x["id"] == cid)
             ps = run.card(ck).step("located")["spans"][key]["passages"]
-        if key in done and not unread(done[key], "confirm"):
+        if item not in can and key in done and not unread(done[key], "confirm"):
             continue
         brain = brain or brain_for(run.cfg, model)
         metas.setdefault(ck, run.card(ck).meta())
         texts.setdefault(ck, run.card(ck).text())
         done[key] = _answer(ask(brain, model, f"{_context(metas[ck], texts[ck])}\n\nCLAIM\n{claim}\n\n"
                                 f"PASSAGES\n{_render_passages(ps)}", P.CONFIRM_SYS, ctx=8192))
+        if item in can:
+            done[key]["asked"] = asked(can[item])
         dirty.add("canaries" if item in can else ck)
         n += 1
         if n % SAVE_EVERY == 0:
@@ -897,13 +930,15 @@ def own(project_dir=".", model: str = "", cfg=None) -> None:
         if item in can:
             c = can[item]
             ck, done, key, claim, ps = c["paper"], can_ans, item, c["claim"], c["passages"]
+            if canary_answer(done, key, c) is not None and not unread(done[key], "own"):
+                continue
         else:
             ck, key = item.split("\t")
             answers.setdefault(ck, run.card(ck).step("own", model))
             done = answers[ck]
             claim = next(x["claim"] for x in run.card(ck).claims() if x["id"] == key)
             ps = run.card(ck).step("located")["own_items"][key]
-        if key in done and not unread(done[key], "own"):
+        if item not in can and key in done and not unread(done[key], "own"):
             continue
         brain = brain or brain_for(run.cfg, model)
         metas.setdefault(ck, run.card(ck).meta())
@@ -912,6 +947,8 @@ def own(project_dir=".", model: str = "", cfg=None) -> None:
         sys_ = P.OWN_SYS_REVIEW if k == "review" else P.OWN_SYS_NOT_REVIEW
         done[key] = _answer(ask(brain, model, f"{_identity(metas[ck], texts[ck], k)}\n\nCLAIM\n{claim}\n\n"
                                 f"PASSAGES\n{_render_passages(ps)}", sys_, ctx=8192))
+        if item in can:
+            done[key]["asked"] = asked(can[item])
         dirty.add("canaries" if item in can else ck)
         n += 1
         if n % SAVE_EVERY == 0:
@@ -1018,9 +1055,14 @@ def close(project_dir=".", cfg=None) -> dict:
     a2 = {m: run.load("canary_reread", m) for m in V}
     a4 = {m: run.load("canary_confirm", m) for m in V}
     ao = {m: run.load("canary_own", m) for m in V}
-    slipped2 = {k for k in S2 if all(reread_ok(a2[m].get(k)) for m in V)}
-    slipped4 = {k for k in S4 if all(confirm_ok(a4[m].get(k)) for m in V)}
-    slippedo = {k for k in cited if all(_low(ao[m].get(k), "own_finding") == "yes" for m in V)}
+    slipped2 = {k for k in S2 if all(reread_ok(canary_answer(a2[m], k, c)) for m in V for c in [S2[k]])}
+    slipped4 = {k for k in S4 if all(confirm_ok(canary_answer(a4[m], k, S4[k])) for m in V)}
+    slippedo = {k for k in cited if all(_low(canary_answer(ao[m], k, cited[k]), "own_finding") == "yes" for m in V)}
+    # a canary with no answer to what it now asks is not measured, and must not count as caught
+    unanswered = {chk: n for chk, n in (
+        ("step 2", sum(canary_answer(a2[m], k, c) is None for m in V for k, c in S2.items())),
+        ("step 4", sum(canary_answer(a4[m], k, c) is None for m in V for k, c in S4.items())),
+        ("step 2b", sum(canary_answer(ao[m], k, c) is None for m in V for k, c in cited.items()))) if n}
     checks = {"step 2": K.slips({k: c["canary"] for k, c in S2.items()}, slipped2),
               "step 4": K.slips({k: c["canary"] for k, c in S4.items()}, slipped4),
               "step 2b": K.slips({k: "cited" for k in cited}, slippedo)}
@@ -1034,7 +1076,7 @@ def close(project_dir=".", cfg=None) -> dict:
         "papers": len(run.citekeys()),
         "papers_with_a_confirmed_claim": len({verdicts[c]["paper"] for c in confirmed}),
         "rejected_by_stage": dict(by_stage),
-        "canaries": checks, "end_to_end": e2e, "holds": holds,
+        "canaries": checks, "end_to_end": e2e, "unanswered": unanswered, "holds": holds,
         "roles": dict(Counter(verdicts[c]["role"] or "-" for c in confirmed))}
     run.dump("close", summary)
     _say(f"cards close: {len(confirmed)}/{len(verdicts)} confirmed on "
