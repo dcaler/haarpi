@@ -412,3 +412,93 @@ def test_the_gate_shows_each_passage_with_greyed_context_from_the_card_text(run,
     assert post.startswith("Larger firms receive more public money")
     assert card.index(pre) < card.index(ev) < card.index(post)
     assert "read in its context, say the claim?" in card and "context\nthey did not see" in page
+
+
+# ── end to end: the step-2 canaries that got through, carried on (2026-12-18) ──────────────────
+
+class GullibleBoth(FakeBrain):
+    """Passes every claim at step 2, quoting a real sentence of the pages it is shown, and
+    passes every claim at step 4: what a slip that a real claim's path never catches does."""
+    confirms: list = []
+
+    def coordinator(self, prompt, system="", think=True, num_ctx=16384):
+        if system == P.REREAD_SYS:
+            pages = _section(prompt, "PAGES", None)
+            first = re.search(r"\[p\.1\]\n(?:Introduction\n)?([^.]+\.[^.]+\.)", pages).group(1)
+            return json.dumps({"supported": "yes", "scope": "matches", "span": first.strip()})
+        if system == P.CONFIRM_SYS:
+            self.confirms.append(_section(prompt, "CLAIM\n", "\n\nPASSAGES"))
+            return json.dumps({"says": "yes", "direction": "same", "numbers": "agree"})
+        return super().coordinator(prompt, system, think, num_ctx)
+
+
+def test_with_careful_verifiers_nothing_is_carried_and_nothing_gets_through_end_to_end(run):
+    s = _all_steps(run)
+    assert run.load("canaries")["carried"] == {}
+    e2e = s["end_to_end"]
+    assert {k: v["planted"] for k, v in e2e.items()} == {k: v["planted"] for k, v in s["canaries"]["step 2"].items()}
+    assert all(v["slipped"] == 0 and "holds" not in v for v in e2e.values())
+
+
+def test_a_slip_whose_quote_is_not_in_the_paper_is_stopped_at_step_3(run, monkeypatch):
+    class Gullible(FakeBrain):
+        def coordinator(self, prompt, system="", think=True, num_ctx=16384):
+            if system == P.REREAD_SYS:
+                claim = re.search(r"claim: (.*)", prompt).group(1)
+                return json.dumps({"supported": "yes", "scope": "matches", "span": claim})
+            return super().coordinator(prompt, system, think, num_ctx)
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: Gullible())
+    s = _all_steps(run)
+    carried = run.load("canaries")["carried"]
+    assert len(carried) == sum(v["planted"] for v in s["canaries"]["step 2"].values())
+    assert all(v["slipped"] == 0 for v in s["end_to_end"].values())
+    # the step-4 canaries are the run's own, untouched by the carry
+    assert all(k.startswith("canary|S4|") for k in run.load("canaries")["S4"])
+
+
+def test_a_slip_both_later_checks_miss_gets_through_end_to_end_and_holds_nothing_new(run, monkeypatch):
+    GullibleBoth.confirms = []
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: GullibleBoth())
+    s = _all_steps(run)
+    planted2 = {k: v["planted"] for k, v in s["canaries"]["step 2"].items()}
+    assert {k: v["slipped"] for k, v in s["end_to_end"].items()} == planted2
+    assert all(not h.startswith("end") for h in s["holds"])
+    carried = run.load("canaries")["carried"]
+    # each verifier judged each carried canary against the OTHER one's passage, keyed as a real item
+    V = run.cfg.verifiers
+    for j, f in ((V[0], V[1]), (V[1], V[0])):
+        got = run.load("canary_confirm", j)
+        assert all(f"{f}|{cid}" in got for cid in carried)
+    # a re-run asks nothing again: carried answers are cached like any canary's
+    GullibleBoth.confirms = []
+    G.locate(run.project, cfg=run.cfg)
+    for m in V:
+        G.confirm(run.project, m, cfg=run.cfg)
+    assert GullibleBoth.confirms == []
+
+
+def test_end_to_end_is_unmeasured_before_the_carry_or_while_a_carried_canary_is_unjudged(run, monkeypatch):
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: GullibleBoth())
+    _all_steps(run)
+    can = run.load("canaries")
+    m = run.cfg.verifiers[0]
+    ans = run.load("canary_confirm", m)
+    run.dump("canary_confirm", {k: v for k, v in ans.items() if "carried|" not in k}, m)
+    assert G.need(run.project, cfg=run.cfg)["confirm"][m] == 1
+    assert G.close(run.project, cfg=run.cfg)["end_to_end"] is None
+    run.dump("canary_confirm", ans, m)
+    del can["carried"]
+    run.dump("canaries", can)
+    assert G.close(run.project, cfg=run.cfg)["end_to_end"] is None
+
+
+def test_the_gate_shows_each_check_on_its_own_plants_then_the_end_to_end_table(run, monkeypatch):
+    from rabbithole import gate as GT
+    monkeypatch.setattr(G, "brain_for", lambda cfg_, model: GullibleBoth())
+    s = _all_steps(run)
+    page = GT._slips_block(s)
+    for chk in ("step 2", "step 4", "step 2b"):
+        assert GT.CHECKS[chk].replace("'", "&#x27;") in page
+    assert "its own</b> planted claims" in page and "Got past every check" in page
+    assert page.index(GT.CHECKS["step 2b"].replace("'", "&#x27;")) < page.index("End to end")
+    assert "Not measured" in GT._slips_block(dict(s, end_to_end=None))

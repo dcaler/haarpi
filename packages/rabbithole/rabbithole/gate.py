@@ -171,24 +171,58 @@ PLANTED = {
 }
 
 
+def _interval(s: dict) -> str:
+    return f"{s['low']:.0%} \u2013 {s['high']:.0%}"
+
+
 def _slips_block(close: dict) -> str:
-    rows = []
-    for chk, per in (close.get("canaries") or {}).items():
-        for kind, s in per.items():
-            bad = s["slipped"] > 0
-            got = f"{s['slipped']} of {s['planted']}"
-            flag = " <b class=bad>holds the release</b>" if s["holds"] else ""
-            rows.append(f"<tr><td>{esc(PLANTED.get(kind, kind))}</td><td>{esc(CHECKS.get(chk, chk))}</td>"
-                        f"<td>{f'<b class=bad>{got}</b>' if bad else got}</td>"
-                        f"<td>{s['low']:.0%} \u2013 {s['high']:.0%}{flag}</td></tr>")
+    """One table per check, each on its own planted claims, then the end-to-end table: the
+    step-2 plants that got through, carried on through steps 3 and 4 as a real claim would go
+    (user, 2026-12-18: the per-check rows read as duplicates, and as if the later check caught
+    the earlier one's slips, which they cannot show)."""
     holds = close.get("holds") or []
     head = (f"<p class=small><b class=bad>Held:</b> {esc('; '.join(holds))}. Nothing can be released until "
             f"this kind is caught again.</p>" if holds else
             "<p class=small>No kind gets past both verifiers often enough to hold the release. The line is more "
             "than 1 in 10, even at the low end of the 95% interval. Counts in red are planted claims that got "
             "through; with so few planted, the interval says how far the true rate could be from the count.</p>")
-    return (head + "<table class=small><tr><td><b>What was planted</b></td><td><b>The check that should catch it</b>"
-            "</td><td><b>Got past both verifiers</b></td><td><b>95% interval</b></td></tr>" + "".join(rows) + "</table>")
+    out = [head, "<p class=small>Each check below is tested on <b>its own</b> planted claims, so each table says "
+           "how leaky that one check is alone. A real claim has to pass every check in turn; the last table "
+           "follows the step-2 plants that got through on into the next checks, as a real claim would go.</p>"]
+    for chk, per in (close.get("canaries") or {}).items():
+        rows = []
+        for kind, s in per.items():
+            got = f"{s['slipped']} of {s['planted']}"
+            flag = " <b class=bad>holds the release</b>" if s["holds"] else ""
+            rows.append(f"<tr><td>{esc(PLANTED.get(kind, kind))}</td>"
+                        f"<td>{f'<b class=bad>{got}</b>' if s['slipped'] else got}</td>"
+                        f"<td>{_interval(s)}{flag}</td></tr>")
+        out.append(f"<p class=small><b>{esc(CHECKS.get(chk, chk))}</b></p>"
+                   "<table class=small><tr><td><b>What was planted</b></td><td><b>Got past both verifiers</b></td>"
+                   "<td><b>95% interval</b></td></tr>" + "".join(rows) + "</table>")
+    out.append(_end_to_end_block(close))
+    return "".join(out)
+
+
+def _end_to_end_block(close: dict) -> str:
+    e2e = close.get("end_to_end")
+    title = "<p class=small><b>End to end: the step-2 plants, followed through every check a real claim meets</b></p>"
+    if e2e is None:
+        return title + "<p class=small>Not measured in this run.</p>"
+    step2 = (close.get("canaries") or {}).get("step 2") or {}
+    rows = []
+    for kind, s in e2e.items():
+        past2 = (step2.get(kind) or {}).get("slipped", 0)
+        got = f"{s['slipped']} of {s['planted']}"
+        rows.append(f"<tr><td>{esc(PLANTED.get(kind, kind))}</td><td>{s['planted']}</td><td>{past2}</td>"
+                    f"<td>{f'<b class=bad>{got}</b>' if s['slipped'] else got}</td><td>{_interval(s)}</td></tr>")
+    return (title + "<p class=small>A plant that gets past step 2 goes on as a real claim would: each verifier's "
+            "quoted passage must be found in the paper, then each verifier reads only the passage the other one "
+            "quoted. The hold line stays per check, above; this table is the rate at which a planted error "
+            "reaches the confirmed claims. (Step 2b looks for a different error and is not in this chain.)</p>"
+            "<table class=small><tr><td><b>What was planted</b></td><td><b>Planted at step 2</b></td>"
+            "<td><b>Got past step 2</b></td><td><b>Got past every check</b></td><td><b>95% interval</b></td></tr>"
+            + "".join(rows) + "</table>")
 
 
 # The verifiers judged each passage alone; a person judging the claim sometimes needs the set-up
@@ -423,7 +457,8 @@ def release(project_dir, answers_fp: Path, dst: Path, cfg=None) -> dict:
     blob = {"format": RELEASE_FORMAT, "project": gate.get("short") or pc.project_name,
             "released": time.strftime("%Y-%m-%d"),
             "gate": {"file": Path(answers_fp).name, "outcome": "pass", "sample": len(ans["sample"]),
-                     "wrong": len(wrong), "canaries": close.get("canaries")},
+                     "wrong": len(wrong), "canaries": close.get("canaries"),
+                     "end_to_end": close.get("end_to_end")},
             "questions": list(pc.questions or []), "topics": topics, "sources": sources,
             "claims": claims, "credited": []}
     from . import methods_table as MT

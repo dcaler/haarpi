@@ -8,7 +8,8 @@ Bench FP's procedure, adopted 2026-11-13, one step per trundlr task:
                       both  llama3.3 states what each paper claims, quotes checked
   plant               CPU   this run's step-2 and cited canaries, from the project's claims
   reread --model M    GPU   each verifier judges each claim on its pages and copies the span
-  locate              CPU   the spans found in the paper's words; step-4 canaries; 2b items
+  locate              CPU   the spans found in the paper's words; step-4 canaries; 2b items;
+                            the step-2 canaries that got through, carried on to step 4
   confirm --model M   GPU   each verifier judges the claim against the OTHER one's passage
   own --model M       GPU   is it the paper's own, and in what role
   close               CPU   each claim confirmed or where it failed; what the canaries say slipped
@@ -281,6 +282,14 @@ def need(project_dir=".", cfg=None) -> dict:
         for m in run.cfg.verifiers:
             if not out[s][m] and any(unread(v, s) for v in run.load(f"canary_{s}", m).values()):
                 out[s][m] = 1
+    # a carried step-2 canary not yet judged is confirm work
+    carried = run.load("canaries").get("carried") or {}
+    V = run.cfg.verifiers
+    for m in V:
+        other = V[1] if m == V[0] else V[0]
+        got = run.load("canary_confirm", m)
+        if not out["confirm"][m] and any(k not in got for k in carried_items(carried, other)):
+            out["confirm"][m] = 1
     # a paper still being verified may confirm claims that no topic score covers yet
     out["topics"] = max(topics_need(run, keys), len(reverify))
     if methods:
@@ -730,10 +739,65 @@ def locate(project_dir=".", cfg=None) -> dict:
     s4 = K.plant(K.STEP4_KINDS, st, K.how_many(len(st)), "S4", passages=passages_of)
     can = run.load("canaries")
     can["S4"] = {c["id"]: c for c in s4}
+    can["carried"] = carry(run, can.get("S2") or {}, V)
     run.dump("canaries", can)
     _say(f"cards locate: {len(passages_of)} of {len(st)} claims have a passage; "
-         f"{len(s4)} step-4 canaries {dict(Counter(c['canary'] for c in s4))}")
-    return {"located": len(passages_of), "S4": len(s4)}
+         f"{len(s4)} step-4 canaries {dict(Counter(c['canary'] for c in s4))}; "
+         f"{len(can['carried'])} step-2 canaries carried on to step 4")
+    return {"located": len(passages_of), "S4": len(s4), "carried": len(can["carried"])}
+
+
+def carry(run: "Run", S2: dict, V: tuple) -> dict:
+    """The step-2 canaries that got past both verifiers, carried on as a real claim would go:
+    each verifier's span is found in the paper (step 3), and at step 4 each verifier judges the
+    claim against the passage the OTHER one quoted. What gets through both is the end-to-end
+    slip rate `close` reports beside the per-check ones (user, 2026-12-18, FirmPathways gate
+    1927: the per-check rows alone could not say what a slip at step 2 does next). The S4
+    canaries are untouched; the carried ones are keyed `carried|S2|n` after their step-2 id."""
+    a2 = {m: run.load("canary_reread", m) for m in V}
+    out, texts = {}, {}
+    for k, c in sorted(S2.items()):
+        if not all(reread_ok(a2[m].get(k)) for m in V):
+            continue
+        full = texts.setdefault(c["paper"], run.card(c["paper"]).text())
+        spans = {}
+        for m in V:
+            span = str((a2[m].get(k) or {}).get("span") or "").strip()
+            spans[m] = {"span": span, **(locate_parts(span, full) if span else
+                                         {"passages": [], "dropped": [], "nearest": [], "parts": 0})}
+        cid = "carried|" + k.split("|", 1)[1]
+        out[cid] = dict(c, id=cid, carried_from=k, spans=spans)
+    return out
+
+
+def carried_items(carried: dict, other: str) -> dict:
+    """The carried canaries one verifier judges at step 4, keyed as its real items are
+    (`{other}|{id}`), each with the other verifier's located passages."""
+    return {f"{other}|{cid}": {"claim": c["claim"], "paper": c["paper"],
+                                "passages": c["spans"][other]["passages"]}
+            for cid, c in carried.items() if c["spans"].get(other, {}).get("passages")}
+
+
+def end_to_end(S2: dict, carried: dict, a4: dict, V: tuple) -> dict | None:
+    """Per kind: of the step-2 canaries, how many got past step 2 and then steps 3 and 4 too,
+    with the interval. None when the run predates carrying or a carried canary is unjudged
+    (a missing answer would otherwise count as caught). Not a hold line: the hold stays per
+    check (user, 2026-12-18)."""
+    if not S2:
+        return {}
+    through = set()
+    for cid, c in carried.items():
+        if not all(c["spans"].get(m, {}).get("passages") for m in V):
+            continue                                    # stopped at step 3, as a real claim would be
+        forms = [a4[j].get(f"{f}|{cid}") for j, f in ((V[0], V[1]), (V[1], V[0]))]
+        if any(f is None for f in forms):
+            return None
+        if all(confirm_ok(f) for f in forms):
+            through.add(c["carried_from"])
+    out = K.slips({k: c["canary"] for k, c in S2.items()}, through)
+    for s in out.values():
+        s.pop("holds", None)
+    return out
 
 
 # ── confirm and own ─────────────────────────────────────────────────────────────
@@ -766,13 +830,15 @@ def confirm_ok(form: dict | None) -> bool:
 
 def confirm(project_dir=".", model: str = "", cfg=None) -> None:
     """`model` judges the claim against the OTHER verifier's located passage, for every claim
-    the other passed at step 2; and this run's step-4 canaries."""
+    the other passed at step 2; this run's step-4 canaries; and the step-2 canaries carried on
+    (`carry`), each against the other verifier's passage, as a real claim is."""
     run = Run(project_dir, cfg)
     V = run.cfg.verifiers
     if model not in V:
         raise SystemExit(f"--model must be one of {list(V)}")
     other = V[1] if model == V[0] else V[0]
-    can = run.load("canaries").get("S4") or {}
+    allcan = run.load("canaries")
+    can = {**(allcan.get("S4") or {}), **carried_items(allcan.get("carried") or {}, other)}
     can_ans = run.load("canary_confirm", model)
     brain, n = None, 0
     real = []
@@ -958,6 +1024,7 @@ def close(project_dir=".", cfg=None) -> dict:
     checks = {"step 2": K.slips({k: c["canary"] for k, c in S2.items()}, slipped2),
               "step 4": K.slips({k: c["canary"] for k, c in S4.items()}, slipped4),
               "step 2b": K.slips({k: "cited" for k in cited}, slippedo)}
+    e2e = end_to_end(S2, can.get("carried") or {}, a4, V) if "carried" in can else None
     holds = sorted(f"{chk}: {kind_}" for chk, per in checks.items() for kind_, s in per.items() if s["holds"])
     confirmed = [cid for cid, r in verdicts.items() if r["confirmed"]]
     by_stage = Counter(r["failed_at"].split(" (")[0] for r in verdicts.values() if not r["confirmed"])
@@ -967,7 +1034,7 @@ def close(project_dir=".", cfg=None) -> dict:
         "papers": len(run.citekeys()),
         "papers_with_a_confirmed_claim": len({verdicts[c]["paper"] for c in confirmed}),
         "rejected_by_stage": dict(by_stage),
-        "canaries": checks, "holds": holds,
+        "canaries": checks, "end_to_end": e2e, "holds": holds,
         "roles": dict(Counter(verdicts[c]["role"] or "-" for c in confirmed))}
     run.dump("close", summary)
     _say(f"cards close: {len(confirmed)}/{len(verdicts)} confirmed on "
