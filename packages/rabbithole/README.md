@@ -140,7 +140,10 @@ gets a card:
 Only a claim that passes every check is confirmed. `rabbithole cards <step>` runs one step per
 call into a card store shared by every project (`cards/` in the HAARPi tree). Each run plants
 its own canaries, and a kind that slips past both verifiers more than one time in ten, even at
-the low end of its 95% interval, holds the release. `cards topics` scores each confirmed claim
+the low end of its 95% interval, holds the release. The step-2 canaries that get past both
+verifiers are carried on as a real claim would go, so the gate also shows the end-to-end rate:
+of the planted errors, how many reach the confirmed claims. A canary's answer records what it
+was asked, so canaries re-planted after the claims change are asked again. `cards topics` scores each confirmed claim
 0–3 against the project's topics, and the scores belong to the project (editing a topic re-scores).
 `cards gate` writes the gate page (`gate.py`):
 the map, the slip rates, a sample of 25 confirmed claims, and what is missing per topic. A person
