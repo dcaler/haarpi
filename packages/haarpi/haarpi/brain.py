@@ -410,6 +410,24 @@ def chat(host: str, model: str, messages: list, *, label: str = "",
             payload["options"]["num_ctx"] = min(cur * 2, MAX_NUM_CTX)
             log(f"  ollama {model}: retrying with num_ctx={payload['options']['num_ctx']}", tool)
             continue
+        except urllib.error.HTTPError as e:
+            # A model with no reasoning refuses a request that asks for it (HTTP 400, "does not
+            # support thinking"). Raster asks for reasoning on every Phase 0 task, so llama3.3's
+            # bake-off runs were refused in the first second, every request (review 2335,
+            # 2026-12-19). Asking without it is the same request the model can answer.
+            if e.code == 400 and payload.get("think") and _refuses_thinking(e):
+                payload.pop("think")
+                log(f"  ollama {model}: has no reasoning — asking again without think", tool)
+                continue
+            if is_outage(e) and ride_out_outage(host, e, outages, f"{model} {label}".strip(),
+                                                tool):
+                outages += 1
+                continue
+            attempt += 1
+            if attempt > retries:
+                raise
+            log(f"  [retry {attempt}/{retries}] ollama {model}: {e}", tool)
+            time.sleep(_RETRY_BACKOFF_SECS * attempt)
         except Exception as e:  # noqa: BLE001
             if is_outage(e) and ride_out_outage(host, e, outages, f"{model} {label}".strip(),
                                                 tool):
@@ -420,6 +438,14 @@ def chat(host: str, model: str, messages: list, *, label: str = "",
                 raise
             log(f"  [retry {attempt}/{retries}] ollama {model}: {e}", tool)
             time.sleep(_RETRY_BACKOFF_SECS * attempt)
+
+
+def _refuses_thinking(e) -> bool:
+    try:
+        body = e.read().decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return False
+    return "think" in body.lower()
 
 
 # ── the roles layer ──────────────────────────────────────────────────────────

@@ -55,3 +55,32 @@ def test_retries_do_not_resend_an_overflow_at_the_same_size(monkeypatch):
     sent = _drive(monkeypatch, [None, "ok"])
     brain.chat("http://x", "m", [{"role": "user", "content": "x"}], num_ctx=4096, retries=3)
     assert sent == [4096, 8192]
+
+
+def _http_400(body: bytes):
+    import io
+    import urllib.error
+    return urllib.error.HTTPError("http://x/api/chat", 400, "Bad Request", {}, io.BytesIO(body))
+
+
+def test_a_model_with_no_reasoning_is_asked_again_without_it(monkeypatch):
+    """llama3.3 refused every raster Phase 0 request, which always asks for reasoning (review
+    2335, 2026-12-19)."""
+    sent = []
+
+    def fake(host, model, payload, label, tool, timeout):
+        sent.append("think" in payload)
+        if payload.get("think"):
+            raise _http_400(b'{"error":"\\"llama3.3:latest\\" does not support thinking"}')
+        return "an answer"
+    monkeypatch.setattr(brain, "_stream_once", fake)
+    assert brain.chat("http://x", "llama3.3:latest", [{"role": "user", "content": "x"}], think=True) == "an answer"
+    assert sent == [True, False]
+
+
+def test_any_other_bad_request_is_not_hidden(monkeypatch):
+    def fake(host, model, payload, label, tool, timeout):
+        raise _http_400(b'{"error":"invalid options"}')
+    monkeypatch.setattr(brain, "_stream_once", fake)
+    with pytest.raises(Exception):
+        brain.chat("http://x", "m", [{"role": "user", "content": "x"}], think=True)
