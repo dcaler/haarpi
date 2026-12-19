@@ -1079,7 +1079,17 @@ def lint_violations(project) -> list:
             + lint_dead_modules(project.code, project.package, project.spec)
             + lint_copied_constants(project.code, project.package)
             + lint_deliverable_blind_tests(project.code, project.package, project.spec)
-            + lint_phantom_attr_spies(project.code, project.package))
+            + lint_phantom_attr_spies(project.code, project.package)
+            + _lint_plan_interfaces(project))
+
+
+def _lint_plan_interfaces(project) -> list:
+    """Every frozen test against the plan's names and signatures (raster fix 10, plan_api)."""
+    from raster import plan_api
+    tests = project.code / "tests"
+    files = sorted(tests.rglob("*.py")) if tests.is_dir() else []
+    return plan_api.lint_interfaces(files, project.package, plan_api.design_text(project.code),
+                                    plan_api.plan_text(project.code)) if files else []
 
 
 def run_lint(args) -> int:

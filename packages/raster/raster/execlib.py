@@ -637,6 +637,17 @@ def build_prompt(project: Project, module: dict, task: dict, authoring: bool) ->
             gate = target.get("gate", {})
             if gate:
                 parts.append(f"## Module gate to author ({gate.get('id')}): {gate.get('spec', '')}")
+        # The plan's own interfaces for the module under test (raster fix 10, review 2335): the
+        # bake-off's authors saw only the task specs and invented module paths, field names and
+        # signatures that DESIGN.md pins.
+        from raster import plan_api
+        built = [d for t in (target or {}).get("tasks", []) for d in t.get("deliverables", [])]
+        excerpt = plan_api.design_excerpt(plan_api.design_text(project.code), built)
+        if excerpt:
+            parts.append("## The plan's interfaces (designdocs/DESIGN.md) — BINDING: import from "
+                         "exactly these module paths and use exactly these names, signatures, field "
+                         "names and types. A test that departs from them is rejected even if it "
+                         "collects.\n" + excerpt)
         existing = package_api_digest(project, editing)
         if existing:
             parts.append("## Existing package API (signatures for accurate imports/calls; full "

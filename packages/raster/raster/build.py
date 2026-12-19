@@ -12,6 +12,7 @@ import time
 
 from raster import execlib, ollama, worktree
 from raster.runlog import fmt_secs, log
+from raster import plan_api
 from raster.spec import authoring_owners, find_task, load_project
 
 MAX_ATTEMPTS = int(os.environ.get("RASTER_MAX_ATTEMPTS", 4))
@@ -151,8 +152,8 @@ def _attempts(project, main, args, module, task, authoring, ladder, start, unit_
             log(f"  WARNING: {len(diag['unterminated'])} opened FILE block(s) had no "
                 f"`=== END FILE ===` and were DROPPED from this write: {diag['unterminated']}. "
                 f"If the test now fails on a missing file, that unterminated block is why.")
-        execlib.write_files(project, files, allow_tests=authoring,
-                            owners=owners, task_id=args.task)
+        written = execlib.write_files(project, files, allow_tests=authoring,
+                                      owners=owners, task_id=args.task) or []
 
         # Widen the feedback channel (FF): a runtime NameError chain (`Path`→`datetime`→a missing
         # helper) is revealed ONE defect per ~40-min test cycle, so four stacked undefined names
@@ -179,6 +180,24 @@ def _attempts(project, main, args, module, task, authoring, ladder, start, unit_
             log(f"  WARNING: passed with {execlib.skipped_count(output)} SKIPPED test(s) — "
                 f"those paths ran NOTHING; confirm it's not a name-schism false-green "
                 f"(see `raster lint`).")
+        if ok and authoring:
+            # Collecting is not enough (raster fix 10, review 2335): the bake-off's tests collected
+            # and still contradicted the plan in 275 of 293 failures against a correct build. A
+            # Phase 0 attempt passes only when its tests also fit the plan's names and signatures.
+            problems = plan_api.plan_problems(project, written)
+            if problems:
+                log(f"attempt {attempt}: tests collect, but {len(problems)} line(s) contradict the plan "
+                    f"(DESIGN.md / tasks.yaml) — not passing:")
+                for pr in problems[:20]:
+                    log(f"    - {pr}")
+                feedback = ("Your tests collect, but they CONTRADICT THE PLAN. The plan's names, "
+                            "signatures, field names and module paths are binding (DESIGN §3: every "
+                            "task uses exactly these); a frozen test that departs from them can never "
+                            "be satisfied by a correct implementation. Fix each of these:\n"
+                            + "\n".join(f"- {pr}" for pr in problems[:40])
+                            + "\n\nUse exactly the module paths, names and signatures in the plan "
+                            "excerpt above. Re-emit ALL files in full. Do NOT write implementation.")
+                continue
         if ok:
             kind = "author tests" if authoring else "implement"
             msg = f"{args.task} ({kind}): {task['title']}\n\nPassed {unit_cmd!r} on attempt {attempt}."

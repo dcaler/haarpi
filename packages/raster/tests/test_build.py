@@ -1273,3 +1273,32 @@ def test_freeze_stub_covers_a_missing_module_of_a_real_package(tmp_path):
         sys.path.remove(str(tmp_path))
         for k in [k for k in sys.modules if k.startswith("realpkg_xyz")]:
             del sys.modules[k]
+
+
+def test_a_phase0_attempt_that_collects_but_contradicts_the_plan_does_not_pass(tmp_path, monkeypatch):
+    """Raster fix 10 (review 2335): collecting is not enough; the tests must fit the plan's
+    signatures. The rejected attempt's feedback names the contradiction, the next one passes."""
+    from types import SimpleNamespace
+    from raster import build, ollama
+    project = make_project(tmp_path)
+    (project.code / "designdocs").mkdir()
+    (project.code / "designdocs" / "DESIGN.md").write_text(
+        "## 3. Canonical registry\nEvery task uses exactly these.\n\n### 3.1 Smoke (`pkg/__init__.py`)\n"
+        "- `make(run_id, seed=0)`.\n")
+    (project.code / "designdocs" / "tasks.yaml").write_text("modules: []\n")
+    monkeypatch.setattr(build, "load_project", lambda d: project)
+    replies = ["from pkg import make\ndef test_m():\n    make(seed=1, n_steps=2)\n",
+               "from pkg import make\ndef test_m():\n    make('r', seed=1)\n"]
+    prompts = []
+
+    def fake_chat(host, model, messages, label="", think=False):
+        prompts.append("\n".join(m["content"] for m in messages))
+        return f"=== FILE: tests/test_smoke.py ===\n{replies[len(prompts) - 1]}=== END FILE ===\n"
+
+    monkeypatch.setattr(ollama, "chat", fake_chat)
+    monkeypatch.setattr(execlib, "run_test", lambda *a, **k: (True, "1 test collected"))
+    monkeypatch.setattr(execlib, "git_commit_push", lambda *a, **k: None)
+    args = SimpleNamespace(dir=str(tmp_path), task="P0.M0", dry_run=False, max_attempts=4)
+    assert build.run_build(args) == 0 and len(prompts) == 2
+    assert "The plan's interfaces" in prompts[0] and "`make(run_id, seed=0)`" in prompts[0]
+    assert "CONTRADICT THE PLAN" in prompts[1] and "no parameter n_steps" in prompts[1] and "missing run_id" in prompts[1]
