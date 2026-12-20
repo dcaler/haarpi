@@ -108,3 +108,61 @@ def test_plan_problems_reads_only_the_files_the_attempt_wrote(tmp_path):
     got = A.plan_problems(project, ["tests/test_new.py", "pkg/schema.py"])
     assert got and all(g.startswith("test_new.py") for g in got)
     assert A.plan_problems(project, ["pkg/schema.py"]) == []
+
+
+# ── B2 review 2344 (2026-12-20): the module a name lives in, and T0's excerpt ─────
+
+HOMES = textwrap.dedent("""\
+    ## 3. Canonical registry
+
+    ### 3.1 Schema (`pkg/schema.py`)
+    - `@dataclass Run(factoids, meta)`.
+
+    ### 3.3 Models (`pkg/models/`)
+    `REGISTRY = {"a": A}`. Run modes: `burn_in=B` tags focal agents.
+
+    ### 3.5 Coding (`pkg/coding.py`)
+    - `code_run(run) -> list`.
+    - `pkg/cohort.py`: `burn_in_tick(gini) -> int`.
+
+    ### 3.7 Archetypes (`pkg/cluster.py`, `pkg/assign.py`)
+    - `discover(lives) -> Archetypes`.
+    """)
+
+
+def test_homes_follow_the_heading_a_bullets_own_file_and_leave_a_two_file_heading_open():
+    h = A.homes(HOMES, "pkg")
+    assert h["Run"][0] == {"pkg.schema"}
+    assert h["REGISTRY"][0] == {"pkg.models."}
+    assert h["code_run"][0] == {"pkg.coding"}
+    assert h["burn_in_tick"][0] == {"pkg.cohort"}
+    assert "burn_in" not in h                     # a run mode written `burn_in=B` defines nothing
+    assert h["discover"][0] == {"pkg.cluster", "pkg.assign"}
+
+
+def test_an_import_from_a_module_the_plan_does_not_put_the_name_in_is_named(tmp_path):
+    f = tmp_path / "test_x.py"
+    f.write_text(textwrap.dedent("""\
+        from pkg.registry import REGISTRY
+        from pkg.models import REGISTRY as R2
+        from pkg.models.base import REGISTRY as R3
+        from pkg.cohort import burn_in_tick
+        from pkg.assign import discover
+        from pkg.archetypes import discover as d2
+        from pkg import Run
+        """))
+    v = A.lint_interfaces([f], "pkg", HOMES, HOMES)
+    assert len(v) == 2
+    assert v[0].startswith("test_x.py:1: imports 'REGISTRY' from pkg.registry, but the plan puts it in pkg.models.*")
+    assert v[1].startswith("test_x.py:6: imports 'discover' from pkg.archetypes, but the plan puts it in "
+                           "pkg.assign or pkg.cluster")
+
+
+def test_a_task_that_builds_no_product_file_is_shown_what_its_own_text_names():
+    paths, secs = A.spec_refs("build frames with exactly DESIGN §3.1 columns and return "
+                              "pkg.schema.Run objects", "pkg")
+    assert "pkg/schema.py" in paths and secs == ["3.1"]
+    assert A.design_excerpt(HOMES, ["tests/conftest.py"]) == ""
+    ex = A.design_excerpt(HOMES, [], sections=["3.5"])
+    assert [l for l in ex.splitlines() if l.startswith("#")][:2] == ["## 3. Canonical registry", "### 3.5 Coding (`pkg/coding.py`)"]
+    assert "@dataclass Run(" in A.design_excerpt(HOMES, paths, sections=secs)

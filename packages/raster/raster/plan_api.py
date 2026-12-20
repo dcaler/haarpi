@@ -13,6 +13,10 @@ that the tests collect. So:
                    many positional arguments, every required argument given). A call inside
                    `pytest.raises` is left alone: it may be wrong on purpose.
 
+An import must also come from the module the plan puts the name in (the ### heading's file):
+B2 (2026-12-20) imported MODEL_REGISTRY from digipros.registry where §3.3 puts it under
+digipros/models/, and the name-only check let it through.
+
 A Phase 0 task passes only when its tests collect AND these checks are clean (build.py).
 """
 from __future__ import annotations
@@ -55,12 +59,30 @@ def _sections(design: str) -> list[tuple[str, str]]:
     return out
 
 
-def design_excerpt(design: str, paths: list[str], cap: int = MAX_EXCERPT_CHARS) -> str:
-    """The DESIGN.md subsections that name any of `paths` (the module's deliverables), then the
-    rest of the ## section around them, opened by its heading so a rule stated there ("every
-    task uses exactly these") travels with them. Empty when nothing matches."""
+def spec_refs(text: str, package: str) -> tuple[list[str], list[str]]:
+    """What a task's own text points at in the plan: the product modules it names
+    (`digipros.schema.Run` -> digipros/schema.py, and digipros/schema/ in case it is a package)
+    and the DESIGN sections it cites (§3.1). For a task that builds no product file, such as the
+    shared fixtures task P0.T0: its excerpt cannot come from its deliverables, so it comes from
+    these (bake-off B2, 2026-12-20: T0 was held to Run(...) and RunMeta(...) it was never shown)."""
+    paths: set[str] = set()
+    for m in re.finditer(r"\b" + re.escape(package) + r"((?:\.[A-Za-z_]\w*)+)", text or ""):
+        parts = m.group(1).strip(".").split(".")
+        for i in range(1, len(parts) + 1):
+            paths.add("/".join([package, *parts[:i]]) + ".py")
+    secs = sorted(set(re.findall(r"§\s*(\d+(?:\.\d+)*)", text or "")))
+    return sorted(paths), secs
+
+
+def design_excerpt(design: str, paths: list[str], cap: int = MAX_EXCERPT_CHARS,
+                   sections: list[str] | None = None) -> str:
+    """The DESIGN.md subsections that name any of `paths` (the module's deliverables) or whose
+    heading is one of `sections` (§ numbers such as "3.1"), then the rest of the ## section around
+    them, opened by its heading so a rule stated there ("every task uses exactly these") travels
+    with them. Empty when nothing matches."""
     paths = [str(p).lstrip("/") for p in paths if str(p).endswith(".py") and not str(p).startswith("tests/")]
-    if not design or not paths:
+    sections = list(sections or [])
+    if not design or not (paths or sections):
         return ""
     toks = set()
     for p in paths:
@@ -76,7 +98,8 @@ def design_excerpt(design: str, paths: list[str], cap: int = MAX_EXCERPT_CHARS) 
         if head.startswith("## "):
             groups.append([(head, body.split("\n\n", 1)[0]), []])
         elif groups:
-            groups[-1][1].append((body, any(rx.search(body) for rx in pats)))
+            cited = any(re.match(r"###\s+" + re.escape(n) + r"\b", head) for n in sections)
+            groups[-1][1].append((body, cited or any(rx.search(body) for rx in pats)))
     keep = []
     for parent, subs in groups:
         if any(m for _, m in subs):
@@ -162,6 +185,51 @@ def signatures(design: str) -> dict[str, Sig]:
     return {k: v for k, v in seen.items() if k not in clash}
 
 
+# ── where the plan puts each name ───────────────────────────────────────────────
+
+_CONST = re.compile(r"`(?:class\s+)?([A-Za-z_]\w*)(?:\s*:\s*[^`=]+)?\s+=\s")   # `NAME = …`, not `burn_in=B`
+
+
+def _file_mods(text: str, package: str) -> set:
+    mods = set()
+    for tok in re.findall(r"`([^`]+)`", text):
+        tok = tok.strip()
+        if re.fullmatch(r"[\w/.]+\.py", tok):
+            tok = tok if "/" in tok else f"{package}/{tok}"
+            mods.add(tok[:-3].replace("/", "."))
+        elif re.fullmatch(r"[\w/]+/", tok) and tok.startswith(package):
+            mods.add(tok.rstrip("/").replace("/", ".") + ".")
+    return mods
+
+
+def homes(design: str, package: str) -> dict[str, tuple[set, str]]:
+    """name -> (the modules the plan puts it in, the section's heading), from each ### section
+    whose heading names its files: `pkg/x.py` (or a bare `x.py`, read as pkg/x.py) is the module
+    pkg.x, and `pkg/sub/` is any module under pkg.sub (kept with a trailing dot). A name the
+    sections define is defined where its section's heading says. A heading that names several
+    files leaves the choice among them open, so any of them is accepted."""
+    out: dict[str, tuple[set, str]] = {}
+    for head, body in _sections(design):
+        if not head.startswith("### "):
+            continue
+        mods = _file_mods(head, package)
+        if not mods:
+            continue
+        # A bullet that names its own file ("- `digipros/cohort.py`: `burn_in_tick(…)`") places the
+        # names it defines there; the rest of the section follows the heading.
+        for chunk in re.split(r"\n(?=- )", body.split("\n", 1)[1] if "\n" in body else ""):
+            where = _file_mods(chunk.split(":", 1)[0] if chunk.startswith("- `") else "", package) or mods
+            names = {m.group(1) for m in _SIG.finditer(chunk)} | {m.group(1) for m in _CONST.finditer(chunk)}
+            for n in names:
+                prev = out.get(n)
+                out[n] = ((prev[0] if prev else set()) | where, prev[1] if prev else head.lstrip("# ").strip())
+    return out
+
+
+def _at_home(module: str, where: set) -> bool:
+    return any(module == w or (w.endswith(".") and (module + ".").startswith(w)) for w in where)
+
+
 # ── the check ───────────────────────────────────────────────────────────────────
 
 def _raises_ranges(tree) -> list[tuple[int, int]]:
@@ -180,6 +248,7 @@ def _raises_ranges(tree) -> list[tuple[int, int]]:
 def lint_interfaces(files: list[Path], package: str, design: str, plan: str) -> list[str]:
     """Violations in these test files against the plan's names and signatures (empty == clean)."""
     sigs = signatures(design)
+    home = homes(design, package)
     out = []
     for f in files:
         f = Path(f)
@@ -198,6 +267,11 @@ def lint_interfaces(files: list[Path], package: str, design: str, plan: str) -> 
                     if not re.search(r"\b" + re.escape(a.name) + r"\b", plan):
                         out.append(f"{f.name}:{node.lineno}: imports {a.name!r} from {node.module}, a name "
                                    f"the plan (DESIGN.md, tasks.yaml) never defines")
+                    elif node.module != package and a.name in home and not _at_home(node.module, home[a.name][0]):
+                        where = " or ".join(sorted(w.rstrip(".") + (".*" if w.endswith(".") else "")
+                                                   for w in home[a.name][0]))
+                        out.append(f"{f.name}:{node.lineno}: imports {a.name!r} from {node.module}, but the "
+                                   f"plan puts it in {where} (DESIGN {home[a.name][1]})")
                     product_names.add(a.asname or a.name)
             elif isinstance(node, ast.Import):
                 for a in node.names:

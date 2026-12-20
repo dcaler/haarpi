@@ -642,7 +642,16 @@ def build_prompt(project: Project, module: dict, task: dict, authoring: bool) ->
         # signatures that DESIGN.md pins.
         from raster import plan_api
         built = [d for t in (target or {}).get("tasks", []) for d in t.get("deliverables", [])]
-        excerpt = plan_api.design_excerpt(plan_api.design_text(project.code), built)
+        design = plan_api.design_text(project.code)
+        excerpt = plan_api.design_excerpt(design, built)
+        if not excerpt:
+            # A task that builds no product file (P0.T0's shared fixtures) is still held to the
+            # plan's interfaces, so it is shown the modules and sections its own text names
+            # (bake-off B2, 2026-12-20: T0 built Run(...) wrong 8 times, never having seen §3.1).
+            text = task.get("spec", "") + "\n" + "\n".join(
+                t.get("spec", "") for t in (target or {}).get("tasks", []))
+            paths, secs = plan_api.spec_refs(text, pkg)
+            excerpt = plan_api.design_excerpt(design, paths, sections=secs)
         if excerpt:
             parts.append("## The plan's interfaces (designdocs/DESIGN.md) — BINDING: import from "
                          "exactly these module paths and use exactly these names, signatures, field "
