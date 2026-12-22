@@ -22,6 +22,7 @@ file alone. Sentences inside one bullet are separate rules, and so are its sub-b
 from __future__ import annotations
 
 import ast
+import builtins
 import json
 import re
 from dataclasses import asdict, dataclass
@@ -31,6 +32,7 @@ from raster.plan_api import _CONST, _SIG, _sections, design_text
 from raster.spec import module_by_id
 
 GROUP_SIZE = 4
+_BUILTINS = set(dir(builtins))
 MIN_WORDS = 3
 
 
@@ -144,6 +146,7 @@ def _spec_owner(text: str, specs: dict[str, str]) -> str | None:
     a section that lists two files' functions without saying which holds which (§3.6 costs.py and
     omspell.py) is placed by tasks.yaml, which does."""
     names = {m.group(1) for m in _SIG.finditer(text)} | {m.group(1) for m in _CONST.finditer(text)}
+    names = {n for n in names if not n.startswith("_") and n not in _BUILTINS}   # super(), __init__
     if not names:
         return None
     hits = {tf for tf, spec in specs.items() if any(re.search(r"\b" + re.escape(n) + r"\b", spec) for n in names)}
