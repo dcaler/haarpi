@@ -147,7 +147,7 @@ def test_a_new_cycle_supersedes_the_old_one_without_touching_it(tmp_path, monkey
     monkeypatch.setattr(rinit, "render_prereg", lambda *a, **k: None)
     seen = {}
     monkeypatch.setattr(rinit, "launch_session", lambda root, nl, model="", prompt="": seen.update(p=prompt) or 0)
-    assert rinit.run_init(_args(tmp_path, new_cycle=True, no_launch=False)) == 0
+    assert rinit.run_init(_args(tmp_path, new_cycle=True, no_launch=False, name=None)) == 0
     dd = design / "designdocs"
     assert (dd / "260917_demo_EXPERIMENTS.md").read_text() == "# August framework\n"
     assert (dd / "260917_demo_framework.dot").read_text() == "digraph old {}\n"
@@ -161,6 +161,9 @@ def test_a_new_cycle_supersedes_the_old_one_without_touching_it(tmp_path, monkey
     assert f"design/designdocs/{today}_demo_METHODS_SCOPE.md" in p
     assert "design/designdocs/260917_demo_EXPERIMENTS.md" in p and "supersedes" in p
     assert "design/designdocs/EXPERIMENTS.md" not in p
+    priors = (dd / "PRIORS.md").read_text()
+    assert "260917_demo_EXPERIMENTS.md" in priors and f"{today}_demo_EXPERIMENTS.md" not in priors
+    assert yaml.safe_load((design / "ramus.yaml").read_text())["project"] == "demo"
 
 
 def test_priors_point_the_session_at_the_claims_release_before_an_old_docx(tmp_path, monkeypatch):

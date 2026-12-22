@@ -264,7 +264,7 @@ def run_init(args) -> int:
     # No interactive prompting here — the intake ("what do you want to find out?") is the
     # intellectual work, so the launched Claude session does it, grounded in the priors it
     # reads. init only resolves deterministic defaults; the session refines them with the user.
-    name = (args.name or prior.get("project") or project_name_from_dir(root.name)).strip()
+    name = (args.name or prior.get("project") or pre_name).strip()      # kept across cycles
     brief = (args.brief or prior.get("brief") or derive_brief(root) or "").strip()
     if brief:
         log(f"starting brief: {brief[:70]}{'…' if len(brief) > 70 else ''}")
@@ -312,7 +312,12 @@ def run_init(args) -> int:
     # `rayleigh plan` against the raster-built code, not here. init produces the FRAMEWORK only.
 
     # Index the prior ra* artifacts so the design session can propose from them (refreshed each run).
-    priors = discover_priors(root, PRIOR_SOURCES)
+    # This cycle's own files are not priors (the blank scaffold just written would otherwise be
+    # listed as an "earlier cycle's framework").
+    own = set(docs.values())
+    priors = [(g, [(lbl, [x for x in ms if x not in own]) for lbl, ms in items
+                   if [x for x in ms if x not in own]]) for g, items in discover_priors(root, PRIOR_SOURCES)]
+    priors = [(g, items) for g, items in priors if items]
     (designdocs / "PRIORS.md").write_text(render_priors_md(root, priors, name, cycle))
     n_priors = sum(len(matches) for _, items in priors for _, matches in items)
     log(f"wrote design/designdocs/PRIORS.md ({n_priors} prior artifact(s) indexed)")
