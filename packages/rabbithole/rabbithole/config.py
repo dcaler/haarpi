@@ -60,7 +60,18 @@ DEFAULT_KIND = "literature"
 
 
 def _kind_re(stem: str) -> re.Pattern:
-    return re.compile(rf"^{re.escape(stem)}(?:_(\d+))?\.yaml$")
+    """`<stem>.yaml`, `<stem>_<N>.yaml`, and either with a cycle datestamp in front:
+    `<YYMMDD>_<short>_<stem>[_<N>].yaml`. Group 1 is the datestamp, group 2 the revision.
+
+    The datestamp is the design cycle a methods review was seeded for (2026-12-22): a new cycle's
+    scope seeds its own config beside the earlier one, which stays as it was, and within a cycle
+    the revisions number on as before."""
+    return re.compile(rf"^(?:(\d{{6}})_.+_)?{re.escape(stem)}(?:_(\d+))?\.yaml$")
+
+
+def config_order(m: re.Match) -> tuple:
+    """Sort key for a config filename match: cycle datestamp (unstamped first), then revision."""
+    return (m.group(1) or "", int(m.group(2)) if m.group(2) else 1)
 
 
 def kind_of(path: str | Path = ".") -> ReviewKind:
@@ -73,7 +84,7 @@ def kind_of(path: str | Path = ".") -> ReviewKind:
     p = Path(path)
     d = p.parent if p.is_file() else p
     for kind in REVIEW_KINDS.values():
-        if any(_kind_re(kind.stem).match(fp.name) for fp in d.glob(f"{kind.stem}*.yaml")):
+        if any(_kind_re(kind.stem).match(fp.name) for fp in d.glob(f"*{kind.stem}*.yaml")):
             return kind
     for kind in REVIEW_KINDS.values():
         if d.name == kind.dir:
@@ -188,7 +199,8 @@ def _is_review_root(p: Path) -> bool:
     """
     # next(...) not any(p.glob(...)): a glob GENERATOR is truthy even when it yields
     # nothing, which would make every directory look like a review root.
-    if any(next(p.glob(f"{k.stem}*.yaml"), None) for k in REVIEW_KINDS.values()):
+    if any(next((f for f in p.glob(f"*{k.stem}*.yaml") if _kind_re(k.stem).match(f.name)), None)
+           for k in REVIEW_KINDS.values()):
         return True
     return any(p.name == k.dir for k in REVIEW_KINDS.values())
 
@@ -221,10 +233,10 @@ def list_project_files(path: str | Path = ".") -> list[Path]:
     stem = kind_of(d).stem
     rx = _kind_re(stem)
     numbered = []
-    for fp in d.glob(f"{stem}*.yaml"):
+    for fp in d.glob(f"*{stem}*.yaml"):
         m = rx.match(fp.name)
         if m:
-            numbered.append((int(m.group(1)) if m.group(1) else 1, fp))
+            numbered.append((config_order(m), fp))
     return [fp for _, fp in sorted(numbered, key=lambda t: t[0])]
 
 
@@ -240,9 +252,11 @@ def next_project_file(path: str | Path = ".") -> Path:
     files = list_project_files(path)
     if not files:
         return d / f"{stem}.yaml"
-    m = _kind_re(stem).match(files[-1].name)
-    n = int(m.group(1)) if m and m.group(1) else 1
-    return d / f"{stem}_{n + 1}.yaml"
+    last = files[-1].name
+    m = _kind_re(stem).match(last)
+    n = int(m.group(2)) if m and m.group(2) else 1
+    prefix = last[: last.index(stem)] if m and m.group(1) else ""      # stay in the latest cycle
+    return d / f"{prefix}{stem}_{n + 1}.yaml"
 
 
 # Fields that once existed and were removed. A project file written while they lived still carries

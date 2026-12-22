@@ -100,7 +100,7 @@ def _stage_rows(root: Path, m) -> list[dict]:
 def _methods_review(root: Path, m) -> list[dict]:
     """The methods review, only where the project asked for one (its config is the opt-in)."""
     d = root / "methodsReview"
-    if not any(d.glob("methodsreview*.yaml")):
+    if not any(d.glob("*methodsreview*.yaml")):
         return []
     out = d / "output"
     rel = flight = None

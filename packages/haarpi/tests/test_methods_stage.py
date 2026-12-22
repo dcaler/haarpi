@@ -125,6 +125,53 @@ def test_no_brief_seeds_nothing(tmp_path):
     assert rh.latest_project_file(tmp_path / rh.REVIEW_KINDS["methods"].dir) is None
 
 
+def test_a_new_design_cycle_seeds_its_own_dated_config_beside_the_old(tmp_path):
+    """2026-12-22: an existing config was never re-seeded, so FirmPathways' re-opened cycle
+    would have gathered against its September scope. The new cycle's scope seeds
+    {cycle}_{short}_methodsreview.yaml; the old config stays as it was; a second seed in the
+    same cycle keeps the author's edits; revisions number on inside the cycle."""
+    import yaml
+    (tmp_path / "haarpi.yaml").write_text(yaml.safe_dump(
+        {"name": "FP", "short_title": "FP", "brief": "firm funding pathways"}))
+    m = project.load_manifest(tmp_path)
+    (tmp_path / "design").mkdir(exist_ok=True)
+    (tmp_path / "design" / "ramus.yaml").write_text("cycle: '261222'\n")
+    d = tmp_path / "design" / "designdocs"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "261222_FP_METHODS_SCOPE.md").write_text("Multistate transition models\nEvent history")
+    md = tmp_path / rh.REVIEW_KINDS["methods"].dir
+    md.mkdir(parents=True, exist_ok=True)
+    (md / "methodsreview.yaml").write_text("project_name: SEPTEMBER\n")
+
+    planner._seed_methods_config(tmp_path, m)
+    new = md / "261222_FP_methodsreview.yaml"
+    assert new.is_file() and (md / "methodsreview.yaml").read_text() == "project_name: SEPTEMBER\n"
+    assert rh.latest_project_file(md) == new
+    assert "Multistate" in rh.load_project(md).domain_anchor
+
+    new.write_text(new.read_text().replace("Multistate", "EDITED"))
+    planner._seed_methods_config(tmp_path, m)                          # same cycle: left alone
+    assert "EDITED" in new.read_text()
+    assert rh.next_project_file(md).name == "261222_FP_methodsreview_2.yaml"
+    assert rh.kind_of(md).stem == "methodsreview"
+
+
+def test_an_old_cycles_scope_never_reseeds(tmp_path):
+    import yaml
+    (tmp_path / "haarpi.yaml").write_text(yaml.safe_dump({"name": "FP", "short_title": "FP", "brief": "b"}))
+    m = project.load_manifest(tmp_path)
+    (tmp_path / "design").mkdir(exist_ok=True)
+    (tmp_path / "design" / "ramus.yaml").write_text("cycle: '261222'\n")
+    d = tmp_path / "design" / "designdocs"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "260917_FP_METHODS_SCOPE.md").write_text("old families")       # superseded, not this cycle's
+    md = tmp_path / rh.REVIEW_KINDS["methods"].dir
+    md.mkdir(parents=True, exist_ok=True)
+    (md / "methodsreview.yaml").write_text("project_name: SEPTEMBER\n")
+    planner._seed_methods_config(tmp_path, m)
+    assert sorted(p.name for p in md.iterdir()) == ["methodsreview.yaml"]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
 

@@ -695,7 +695,7 @@ def _has_methods_review(root: Path, m: "Manifest") -> bool:
         return True
     from rabbithole import config as rh
     d = root / rh.REVIEW_KINDS["methods"].dir
-    return d.is_dir() and any(d.glob(f"{rh.REVIEW_KINDS['methods'].stem}*.yaml"))
+    return d.is_dir() and rh.latest_project_file(d) is not None   # a datestamped one counts
 
 
 def methods_review_pending(root: Path, m: "Manifest") -> bool:

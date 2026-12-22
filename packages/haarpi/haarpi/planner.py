@@ -2784,16 +2784,31 @@ def _seed_methods_config(root: Path, m: project.Manifest) -> None:
 
     The brief names the methodological families; a review needs those as its anchor, with the
     project's own subject matter EXCLUDED — that inversion is the whole point, and getting it
-    backwards is what made a five-round steering effort fail. Seeded once and never
-    overwritten: the author edits it from here, and re-running must not discard that.
+    backwards is what made a five-round steering effort fail. Seeded once per design cycle and
+    never overwritten: the author edits it from here, and re-running must not discard that.
+
+    A new design cycle's scope seeds a NEW config, `{cycle}_{short}_methodsreview.yaml`, beside
+    the earlier cycle's, which stays as it was (2026-12-22): before, an existing config was never
+    re-seeded, so FirmPathways' re-opened cycle would have gathered against the families its
+    September scope named, whatever the new one said.
     """
+    from haarpi.designdocs import _stamp_of
     from rabbithole import config as rh
     d = root / rh.REVIEW_KINDS["methods"].dir
-    if rh.latest_project_file(d) is not None:
-        return
+    stem = rh.REVIEW_KINDS["methods"].stem
     brief = project.methods_scope_brief(root, m)
-    if brief is None:
-        return
+    latest = rh.latest_project_file(d) if d.is_dir() else None
+    if latest is not None:
+        cycle = _stamp_of(brief, project.METHODS_SCOPE) if brief is not None else None
+        seeded_for = rh._kind_re(stem).match(latest.name).group(1)
+        if not cycle or seeded_for == cycle:
+            return          # this cycle's config (or an unstamped project's): the author's now
+        name = f"{cycle}_{m.short_title}_{stem}.yaml"
+    else:
+        if brief is None:
+            return
+        cycle = _stamp_of(brief, project.METHODS_SCOPE)
+        name = f"{cycle}_{m.short_title}_{stem}.yaml" if cycle else f"{stem}.yaml"
     scope = brief.read_text(encoding="utf-8", errors="replace").strip()
     cfg = rh.ProjectConfig(
         project_name=m.name,
@@ -2817,10 +2832,11 @@ def _seed_methods_config(root: Path, m: project.Manifest) -> None:
         target_min=20, target_max=25,
     )
     d.mkdir(parents=True, exist_ok=True)
-    rh.save_project_to(cfg, d / f"{rh.REVIEW_KINDS['methods'].stem}.yaml")
-    print(f"  seeded {rh.REVIEW_KINDS['methods'].dir}/"
-          f"{rh.REVIEW_KINDS['methods'].stem}.yaml from the design session's scope brief "
-          f"— read it before the gather runs.")
+    rh.save_project_to(cfg, d / name)
+    print(f"  seeded {rh.REVIEW_KINDS['methods'].dir}/{name} from the design session's scope "
+          f"brief ({brief.name})"
+          + (f"; the earlier cycle's {latest.name} stays as it was" if latest is not None else "")
+          + " — read it before the gather runs.")
 
 
 def _open_deck(client, m: project.Manifest, tr_cfg: dict) -> None:
