@@ -83,8 +83,16 @@ def run_build(args) -> int:
     wt = worktree.open_for(project, args.task)
     rc = 1
     try:
-        rc = _attempts(wt or project, main, args, module, task, authoring, ladder, start,
-                       unit_cmd, owners, stub_pkg)
+        # Lever A of bake-off B4: a Phase 0 task with rules in the plan is authored a few rules at a
+        # time and passes only when every rule has a test (raster/per_rule.py).
+        from raster import per_rule, rules as rules_mod
+        task_rules = rules_mod.task_rules(project, task) if authoring and per_rule.enabled(project) else []
+        if task_rules:
+            rc = per_rule.run(wt or project, main, args, module, task, ladder, start, unit_cmd,
+                              owners, stub_pkg, task_rules)
+        else:
+            rc = _attempts(wt or project, main, args, module, task, authoring, ladder, start,
+                           unit_cmd, owners, stub_pkg)
         return rc
     finally:
         if wt is not None:
