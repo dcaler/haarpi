@@ -45,3 +45,24 @@ def next_spec_path(designdocs: Path) -> Path:
     (A review that writes a revised in-cycle spec names it this.)"""
     n = spec_version(active_spec_path(designdocs))
     return designdocs / f"experiments_{max(n, 1) + 1}.yaml"
+
+
+def results_doc(results: Path, name: str, folder: Path | None = None) -> Path:
+    """This cycle's copy of a datestamped results doc (REVIEW.md, PROGRESS.md and
+    EXPERIMENTS.md in results/designdocs/, RESULTS.md in results/), by results/rayleigh.yaml's
+    cycle. See haarpi.designdocs."""
+    import yaml
+    from datetime import date
+    from haarpi.designdocs import cycle_doc, project_name_from_dir, slugify
+    from haarpi import figure as hfigure
+    meta = {}
+    try:
+        meta = yaml.safe_load((results / "rayleigh.yaml").read_text()) or {}
+    except Exception:  # noqa: BLE001
+        pass
+    cycle = str(meta.get("cycle") or date.today().strftime("%y%m%d"))
+    root = results.parent
+    short = hfigure.project_short_title(root, slugify(str(meta.get("project") or project_name_from_dir(root.name))))
+    if folder is None:
+        folder = results if name == "RESULTS.md" else results / "designdocs"
+    return cycle_doc(folder, name, cycle, short)

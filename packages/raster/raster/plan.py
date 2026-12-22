@@ -55,7 +55,8 @@ def run_plan(args) -> int:
     # paper/ one level up. Inherits this terminal's stdio, so it's fully interactive;
     # returns control to the shell when you exit the session.
     started = time.time()
-    rc = subprocess.run(["claude", PLAN_PROMPT], cwd=str(root)).returncode
+    from haarpi.designdocs import with_current_docs      # the design's datestamped framework
+    rc = subprocess.run(["claude", with_current_docs(PLAN_PROMPT, root)], cwd=str(root)).returncode
     if rc == 0:      # the session runs on into `raster handoff`, which emits the methods digest
         from haarpi import project as _hproject, signoff
         signoff.after_session(_hproject.find_root(root), "build", started)

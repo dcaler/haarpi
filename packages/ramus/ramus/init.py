@@ -28,8 +28,9 @@ from pathlib import Path
 import yaml
 
 from haarpi.designdocs import (
-    derive_brief, detect_package, discover_priors, project_name_from_dir,
-    render as _render, render_priors_md as _render_priors_md, slugify,
+    adopt_unstamped, current_doc, cycle_docs, derive_brief, detect_package, discover_priors,
+    prior_doc, project_name_from_dir, render as _render, render_priors_md as _render_priors_md,
+    slugify,
 )
 from ramus.config import Config, load_config
 
@@ -93,19 +94,25 @@ RAMUS_PROMPT = (
     "Start by reading PLANNING.md and PRIORS.md, then talk to me."
 )
 
+# The documents this session writes carry the cycle's datestamp (haarpi.designdocs): an earlier
+# cycle's copy sits beside it, superseded, and is never written again.
+_STAMP_NOTE = (
+    " DATESTAMPS. The files you write carry this cycle's datestamp: {EXPERIMENTS_DOC}, "
+    "{METHODS_SCOPE_DOC}, {FRAMEWORK_DOC}. Earlier cycles' versions sit beside them with older "
+    "datestamps.{PRIOR} Never edit an older-dated file: it is the record of what an earlier cycle "
+    "decided, and this cycle supersedes it by writing its own."
+)
 
-def archive_cycle(design_dir: Path, prior_cycle: str) -> None:
-    """--new-cycle: move the prior cycle's designdocs/ into archive/<cycle>/."""
-    dest = design_dir / "archive" / (prior_cycle or "unknown")
-    dest.mkdir(parents=True, exist_ok=True)
-    for name in ("designdocs",):
-        src = design_dir / name
-        if src.is_dir() and any(src.iterdir()):
-            target = dest / name
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.move(str(src), str(target))
-            log(f"archived {name}/ -> {target.relative_to(design_dir.parent)}")
+
+def session_prompt(base: str, docs: dict, prior: Path | None, root: Path) -> str:
+    """A session prompt with the fixed doc paths swapped for this cycle's datestamped ones."""
+    out = base
+    for name, key in (("EXPERIMENTS.md", "EXPERIMENTS_DOC"), ("METHODS_SCOPE.md", "METHODS_SCOPE_DOC"),
+                      ("framework.dot", "FRAMEWORK_DOC")):
+        out = out.replace(f"design/designdocs/{name}", docs[key])
+    note = (f" The previous cycle's framework is {prior.relative_to(root)}: read it as the design this "
+            f"cycle supersedes." if prior else "")
+    return out + _STAMP_NOTE.format(PRIOR=note, **docs)
 
 
 # ----------------------------------------------- prior ra* artifacts (design seed)
@@ -118,7 +125,11 @@ PRIOR_SOURCES = [
     # Literature is now the PRIMARY prior: the design (research questions + analytical approach)
     # is derived from the minted litReview + the brief, upstream of any code. Read these first.
     ("Literature (rabbitHole) — PRIMARY", [
-        ("litReview/output/*.docx", "the MINTED literature review — the ground for the questions"),
+        # The release is the claims file since the rebuild (2026-11); a .docx release from before
+        # it is an older, superseded one. Without the first line the design session re-opened on
+        # FirmPathways' new claims (2026-12-22) would have grounded itself in the August docx.
+        ("litReview/output/*_litreview.claims.json", "the MINTED literature review (claims released by the gate) — the ground for the questions; the newest datestamp is current"),
+        ("litReview/output/*.docx", "an earlier minted literature review (.docx) — superseded by any newer claims release"),
         ("litReview/*.docx", "review drafts / annotations — expected directions, prior findings"),
         ("litReview/*.yaml", "review config — topics + snowball seeds"),
     ]),
@@ -126,9 +137,11 @@ PRIOR_SOURCES = [
     # `rayleigh review`) it is the mandate for the redesign. On `--new-cycle` the prior REVIEW.md
     # has just been archived, so glob both live and archived locations.
     ("Prior design cycle (review + report)", [
-        ("design/designdocs/REVIEW.md", "last review — my per-experiment verdicts + next actions (WHY re-init)"),
+        ("design/designdocs/*REVIEW.md", "last review — my per-experiment verdicts + next actions (WHY re-init); newest datestamp first"),
+        ("results/designdocs/*REVIEW.md", "the experiments stage's review — my per-experiment verdicts"),
         ("design/archive/*/designdocs/REVIEW.md", "archived reviews from earlier cycles"),
-        ("results/RESULTS.md", "last cycle's report — what was found"),
+        ("results/*RESULTS.md", "last cycle's report — what was found"),
+        ("design/designdocs/*_EXPERIMENTS.md", "earlier cycles' frameworks (datestamped; the newest before this cycle is the one being superseded)"),
     ]),
     ("Paper (raconteur)", [
         ("paper/*.md", "paper draft / venue analysis — which questions matter"),
@@ -161,8 +174,8 @@ def render_prereg(design_dir: Path, cfg, short_title: str, cycle: str,
     finished preregistration — held forever behind a methods review that only a scope mint
     could start. Track-changes on for the OPTIONAL margin review — a clean doc mints in one
     `haarpi next`. Returns the docx path, or None if the source or pandoc is unavailable."""
-    src = design_dir / "designdocs" / "EXPERIMENTS.md"
-    if not src.is_file():
+    src = current_doc(design_dir / "designdocs", "EXPERIMENTS.md")
+    if src is None:
         return None
     try:
         from haarpi import render as hrender
@@ -177,7 +190,7 @@ def render_prereg(design_dir: Path, cfg, short_title: str, cycle: str,
     return dst
 
 
-def launch_session(root: Path, no_launch: bool, model: str = "") -> int:
+def launch_session(root: Path, no_launch: bool, model: str = "", prompt: str = RAMUS_PROMPT) -> int:
     playbook = root / "design" / "designdocs" / "PLANNING.md"
 
     def manual(reason: str) -> int:
@@ -195,7 +208,7 @@ def launch_session(root: Path, no_launch: bool, model: str = "") -> int:
     # (default Opus) rather than inheriting the CLI default. ("claude" is not a valid
     # --model alias — an older config default — so treat it as "use the CLI default".)
     use_model = model if model and model.lower() not in ("claude", "default") else ""
-    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [RAMUS_PROMPT]
+    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [prompt]
     model = use_model
     print(f"[ramus init] launching an interactive Claude design session "
           f"({model or 'default'}) in {root} …")
@@ -224,11 +237,28 @@ def run_init(args) -> int:
     today = date.today().strftime("%y%m%d")
     prior_cycle = str(prior.get("cycle") or "")
 
-    if getattr(args, "new_cycle", False) and design.exists():
-        archive_cycle(design, prior_cycle)
+    def _short(fallback_name: str) -> str:
+        from haarpi import figure as hfigure
+        return hfigure.project_short_title(root, slugify(fallback_name))
+
+    # A new cycle supersedes, it does not archive (2026-12-22): the prior cycle's authored docs
+    # keep their place, named with that cycle's datestamp, and this cycle writes its own.
+    pre_name = (args.name or prior.get("project") or project_name_from_dir(root.name)).strip()
+    short = _short(pre_name)
+    adopted = adopt_unstamped(designdocs, prior_cycle or today, short)
+    for p in adopted:
+        log(f"named {p.relative_to(root)} with its cycle's datestamp (content unchanged)")
+    if getattr(args, "new_cycle", False) and design.exists() and prior_cycle != today:
+        if existing.is_file() and prior_cycle:
+            keep = design / f"{prior_cycle}_{short}_ramus.yaml"
+            if not keep.exists():
+                shutil.copy2(existing, keep)
+                log(f"kept cycle {prior_cycle}'s config as {keep.relative_to(root)}")
         cycle = today
-        prior = {}                       # fresh cycle: don't inherit the archived spec
+        prior = {}                       # fresh cycle: don't inherit the superseded spec
     else:
+        if getattr(args, "new_cycle", False) and prior_cycle == today:
+            log(f"cycle {today} was opened today already — continuing it, not opening another")
         cycle = prior_cycle or today
 
     # No interactive prompting here — the intake ("what do you want to find out?") is the
@@ -245,7 +275,9 @@ def run_init(args) -> int:
     package = detect_package(code_dir, slugify(name))
     code_path = (prior.get("code", {}) or {}).get("path") or "../code"
 
+    docs = cycle_docs(root, designdocs, cycle, short)
     ctx = {
+        **docs,
         "PROJECT": name,
         "PACKAGE": package,
         "CYCLE": cycle,
@@ -275,7 +307,7 @@ def run_init(args) -> int:
     write(design / "ramus.yaml", "ramus.yaml.tmpl")
     write(design / ".gitignore", "gitignore.tmpl")
     write(designdocs / "PLANNING.md", "PLANNING.md.tmpl")           # refreshed each run
-    write(designdocs / "EXPERIMENTS.md", "EXPERIMENTS.md.tmpl", protect=True)
+    write(Path(root) / docs["EXPERIMENTS_DOC"], "EXPERIMENTS.md.tmpl", protect=True)
     # The EXECUTABLE experiments.yaml (+ PROGRESS) belong to the experiments stage — authored by
     # `rayleigh plan` against the raster-built code, not here. init produces the FRAMEWORK only.
 
@@ -292,7 +324,8 @@ def run_init(args) -> int:
     # design/ is a working folder, not a repo — no git init here (unlike raster).
     interactive = not getattr(args, "no_launch", False) and shutil.which("claude") is not None
     started = time.time()
-    rc = launch_session(root, getattr(args, "no_launch", False), model=cfg.design_model)
+    prompt = session_prompt(RAMUS_PROMPT, docs, prior_doc(designdocs, "EXPERIMENTS.md", cycle), root)
+    rc = launch_session(root, getattr(args, "no_launch", False), model=cfg.design_model, prompt=prompt)
     if interactive and rc == 0:
         # The framework is now authored. Render it as the SCOPE rung: minting it (clean, or
         # after your margin review) queues the methods search METHODS_SCOPE.md asks for; the
@@ -311,7 +344,7 @@ def run_init(args) -> int:
         from haarpi import figure as hfigure
         short = hfigure.project_short_title(root, slugify(name))
         fw = hfigure.chain_authored_dot(root, short, "analyticalFramework",
-                                         designdocs / "framework.dot", "The analytical framework.")
+                                         Path(root) / docs["FRAMEWORK_DOC"], "The analytical framework.")
         if fw and fw.get("svg"):
             print(f"  Rendered the framework schematic: {fw['svg'].relative_to(root)}")
         from haarpi import signoff

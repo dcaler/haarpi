@@ -660,9 +660,27 @@ def methods_scope_brief(root: Path, m: "Manifest") -> Path | None:
     decision belongs where the thinking happens, in the conversation, rather than depending
     on someone remembering to create a directory first.
     """
+    from haarpi.designdocs import _stamp_of, current_doc
     d = root / (m.stages.get("design", {}).get("dir") or "design") / "designdocs"
-    fp = d / METHODS_SCOPE
-    return fp if fp.is_file() and fp.read_text(encoding="utf-8", errors="replace").strip() else None
+    fp = current_doc(d, METHODS_SCOPE)          # datestamped since 2026-12-22; newest is current
+    if fp is None or not fp.read_text(encoding="utf-8", errors="replace").strip():
+        return None
+    # A scope an EARLIER cycle wrote is superseded, not this cycle's statement: a new cycle
+    # must say again what methods it has to defend.
+    stamp, cycle = _stamp_of(fp, METHODS_SCOPE), design_cycle(root, m)
+    if stamp and cycle and stamp < cycle:
+        return None
+    return fp
+
+
+def design_cycle(root: Path, m: "Manifest") -> str:
+    """The design stage's current cycle (its ramus.yaml `cycle`), or "" if none is recorded."""
+    import yaml as _yaml
+    p = root / (m.stages.get("design", {}).get("dir") or "design") / "ramus.yaml"
+    try:
+        return str((_yaml.safe_load(p.read_text()) or {}).get("cycle") or "")
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _has_methods_review(root: Path, m: "Manifest") -> bool:

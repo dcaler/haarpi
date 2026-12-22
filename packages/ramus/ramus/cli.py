@@ -17,7 +17,7 @@ def main(argv=None) -> int:
     init.add_argument("--name", help="project name (default: derived from the working-dir name)")
     init.add_argument("--brief", help="starting research brief (else from the prior spec / project)")
     init.add_argument("--new-cycle", action="store_true",
-                      help="archive the current cycle's designdocs/ and open a new datestamp")
+                      help="open a new datestamped cycle; the current one's docs stay beside it, superseded")
     init.add_argument("--no-launch", action="store_true",
                       help="scaffold and write the prompt, but do not launch the session")
     init.add_argument("--model", default="", help="override the design-session model")

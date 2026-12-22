@@ -40,7 +40,8 @@ PRIOR_SOURCES = [
     # Literature is now the PRIMARY prior: the design (research questions + analytical approach)
     # is derived from the minted litReview + the brief, upstream of any code. Read these first.
     ("Literature (rabbitHole) — PRIMARY", [
-        ("litReview/output/*.docx", "the MINTED literature review — the ground for the questions"),
+        ("litReview/output/*_litreview.claims.json", "the MINTED literature review (claims released by the gate; newest is current)"),
+        ("litReview/output/*.docx", "an earlier minted literature review (.docx) — superseded by any newer claims release"),
         ("litReview/*.docx", "review drafts / annotations — expected directions, prior findings"),
         ("litReview/*.yaml", "review config — topics + snowball seeds"),
     ]),
@@ -48,9 +49,10 @@ PRIOR_SOURCES = [
     # `rayleigh review`) it is the mandate for the redesign. On `--new-cycle` the prior REVIEW.md
     # has just been archived, so glob both live and archived locations.
     ("Prior rayleigh cycle (review + report)", [
-        ("design/designdocs/REVIEW.md", "last review — my per-experiment verdicts + next actions (WHY re-init)"),
+        ("design/designdocs/*REVIEW.md", "last review — my per-experiment verdicts + next actions (WHY re-init); newest datestamp first"),
+        ("results/designdocs/*REVIEW.md", "the experiments stage's review — my per-experiment verdicts"),
         ("design/archive/*/designdocs/REVIEW.md", "archived reviews from earlier cycles"),
-        ("results/RESULTS.md", "last cycle's report — what was found"),
+        ("results/*RESULTS.md", "last cycle's report — what was found"),
     ]),
     ("Paper (raconteur)", [
         ("paper/*.md", "paper draft / venue analysis — which questions matter"),

@@ -54,7 +54,7 @@ PLAN_PRIOR_SOURCES = [
     ("Committed design / prereg (the framework to fulfil) — PRIMARY", [
         ("design/output/*_prereg.docx", "the MINTED preregistration — questions + analytical approach"),
         ("design/output/*_prereg.md", "the minted prereg (markdown)"),
-        ("design/designdocs/EXPERIMENTS.md", "the design doc — incl. 'Data infrastructure required'"),
+        ("design/designdocs/*EXPERIMENTS.md", "the design doc — incl. 'Data infrastructure required' (datestamped; the newest is current)"),
     ]),
     ("Built tooling (raster) — the code the experiments run against", [
         ("code/README.md", "what the codebase is"),
@@ -64,7 +64,8 @@ PLAN_PRIOR_SOURCES = [
         ("code/configs/**/*.yaml", "parameter configs — candidate sweep axes + baselines"),
     ]),
     ("Literature (rabbitHole)", [
-        ("litReview/output/*.docx", "the minted literature review"),
+        ("litReview/output/*_litreview.claims.json", "the minted literature review (claims released by the gate; newest is current)"),
+        ("litReview/output/*.docx", "an earlier minted literature review (.docx)"),
     ]),
 ]
 
@@ -86,7 +87,18 @@ def run_plan(args) -> int:
 
     log(f"project root: {root}")
     today = date.today().strftime("%y%m%d")
-    cycle = str(prior.get("cycle") or today)
+    prior_cycle = str(prior.get("cycle") or "")
+    # The experiments follow the design's cycle: a new design cycle (ramus init --new-cycle) is a
+    # new set of experiments, written beside the old cycle's, which stay as they were.
+    from haarpi.designdocs import adopt_unstamped, cycle_docs, with_current_docs
+    from haarpi import figure as _hfig
+    dcycle = ""
+    try:
+        import yaml as _y
+        dcycle = str((_y.safe_load((root / "design" / "ramus.yaml").read_text()) or {}).get("cycle") or "")
+    except Exception:  # noqa: BLE001
+        pass
+    cycle = max(prior_cycle, dcycle) or today
 
     name = (getattr(args, "name", None) or prior.get("project")
             or project_name_from_dir(root.name)).strip()
@@ -96,7 +108,12 @@ def run_plan(args) -> int:
     package = detect_package(code_dir, slugify(name))
     code_path = (prior.get("code", {}) or {}).get("path") or "../code"
 
+    short = _hfig.project_short_title(root, slugify(name))
+    for p in adopt_unstamped(designdocs, prior_cycle or cycle, short) + adopt_unstamped(results, prior_cycle or cycle, short):
+        log(f"named {p.relative_to(root)} with its cycle's datestamp (content unchanged)")
+    docs = cycle_docs(root, designdocs, cycle, short)
     ctx = {
+        **docs,
         "PROJECT": name, "PACKAGE": package, "CYCLE": cycle, "CODE_PATH": code_path,
         "BRIEF": brief or "(from the committed prereg — read design/designdocs/EXPERIMENTS.md)",
         "BRIEF_YAML": __import__("json").dumps(brief or "(see the prereg)"),
@@ -114,15 +131,15 @@ def run_plan(args) -> int:
         if protect and path.exists() and path.read_text().strip():
             log(f"kept existing {path.relative_to(root)} (not overwritten)")
             return
-        path.write_text(render(template, ctx))
+        path.write_text(with_current_docs(render(template, ctx), root))
         log(f"wrote {path.relative_to(root)}")
 
     write(results / "rayleigh.yaml", "rayleigh.yaml.tmpl")
     write(results / ".gitignore", "results_gitignore.tmpl")
     write(designdocs / "PLANNING.md", "results_PLANNING.md.tmpl")          # refreshed each run
-    write(designdocs / "EXPERIMENTS.md", "results_EXPERIMENTS.md.tmpl", protect=True)
+    write(root / docs["EXPERIMENTS_DOC"], "results_EXPERIMENTS.md.tmpl", protect=True)
     write(designdocs / "experiments.yaml", "experiments.yaml.tmpl", protect=True)
-    write(designdocs / "PROGRESS.md", "PROGRESS.md.tmpl", protect=True)
+    write(root / docs["PROGRESS_DOC"], "PROGRESS.md.tmpl", protect=True)
 
     priors = discover_priors(root, PLAN_PRIOR_SOURCES)
     (designdocs / "PRIORS.md").write_text(render_priors_md(root, priors, name, cycle))
@@ -139,7 +156,9 @@ def run_plan(args) -> int:
     print(f"  Scaffolded results/ for {name} (cycle {cycle}) in {results}")
     interactive = not getattr(args, "no_launch", False) and shutil.which("claude") is not None
     started = time.time()
-    rc = launch_session(root, getattr(args, "no_launch", False), model=cfg.design_model)
+    prompt = with_current_docs(PLAN_PROMPT, root).replace(
+        "results/designdocs/EXPERIMENTS.md", docs["EXPERIMENTS_DOC"])
+    rc = launch_session(root, getattr(args, "no_launch", False), model=cfg.design_model, prompt=prompt)
     if interactive and rc == 0:
         # The session has authored experiments.yaml — render the experiment DAG onto the pool
         # (deterministic, no model) for the paper and the deck.
@@ -153,7 +172,7 @@ def run_plan(args) -> int:
     return rc
 
 
-def launch_session(root: Path, no_launch: bool, model: str = "") -> int:
+def launch_session(root: Path, no_launch: bool, model: str = "", prompt: str = PLAN_PROMPT) -> int:
     playbook = root / "results" / "designdocs" / "PLANNING.md"
 
     def manual(reason: str) -> int:
@@ -168,7 +187,7 @@ def launch_session(root: Path, no_launch: bool, model: str = "") -> int:
     if shutil.which("claude") is None:
         return manual("`claude` is not on PATH — open a session yourself and follow:")
     use_model = model if model and model.lower() not in ("claude", "default") else ""
-    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [PLAN_PROMPT]
+    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [prompt]
     print(f"[rayleigh plan] launching an interactive Claude experiment-design session "
           f"({use_model or 'default'}) in {root} …")
     # Run from the project root so the session sees results/, the committed design/, and the

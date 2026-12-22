@@ -87,10 +87,11 @@ def run_design(args) -> int:
         return 1
 
     designdocs = root / (m.stages.get("design", {}).get("dir") or "design") / "designdocs"
-    framework = designdocs / "EXPERIMENTS.md"
-    if not framework.is_file():
-        log(f"no {framework.relative_to(root)} — run `haarpi ramus init` first; this session "
-            f"binds a framework that already exists.")
+    from haarpi.designdocs import current_doc
+    framework = current_doc(designdocs, "EXPERIMENTS.md")      # this cycle's, datestamped
+    if framework is None:
+        log(f"no framework in {designdocs.relative_to(root)} — run `haarpi ramus init` first; "
+            f"this session binds a framework that already exists.")
         return 1
 
     # The methods review is this session's whole reason for existing. Refuse rather than let
@@ -114,7 +115,10 @@ def run_design(args) -> int:
 
     model = getattr(args, "model", "") or cfg.design_model
     use_model = model if model and model.lower() not in ("claude", "default") else ""
-    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [DESIGN_PROMPT]
+    prompt = DESIGN_PROMPT.replace("design/designdocs/EXPERIMENTS.md", str(framework.relative_to(root)))
+    if scope:
+        prompt = prompt.replace("design/designdocs/METHODS_SCOPE.md", str(scope.relative_to(root)))
+    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [prompt]
     log(f"launching the binding session ({use_model or 'default'}) in {root} …")
     started = time.time()
     rc = subprocess.run(cmd, cwd=str(root)).returncode

@@ -155,3 +155,115 @@ def render_priors_md(root: Path, priors, project: str, cycle: str, *,
                 L.append(f"- **{label}** — {', '.join(f'`{m}`' for m in shown)}{more}")
         L.append("")
     return "\n".join(L) + "\n"
+
+
+# ── datestamped design and results docs (2026-12-22) ─────────────────────────────
+# The documents a session AUTHORS carry their cycle's datestamp, the convention every other
+# output already follows: `261222_FirmPathways_EXPERIMENTS.md` beside
+# `260917_FirmPathways_EXPERIMENTS.md`. The newest datestamp is the current one; an earlier one
+# is superseded and never written again. Nothing is archived or moved (Cale, 2026-12-22: "I
+# should not over write, just supersede"). PLANNING.md and PRIORS.md stay unstamped: ramus and
+# rayleigh regenerate them every run, so they hold nothing a cycle authored.
+
+STAMPED_DOCS = ("EXPERIMENTS.md", "METHODS_SCOPE.md", "framework.dot", "REVIEW.md",
+                "PROGRESS.md", "RESULTS.md")
+
+
+def _stamp_of(p: Path, name: str) -> str | None:
+    m = re.match(r"^(\d{6})_.+_" + re.escape(name) + r"$", p.name)
+    return m.group(1) if m else None
+
+
+def doc_for_cycle(folder: Path, name: str, cycle: str, short: str) -> Path:
+    """Where this cycle's copy of `name` lives (whether or not it exists yet)."""
+    return Path(folder) / f"{cycle}_{short}_{name}"
+
+
+def doc_versions(folder: Path, name: str) -> list[Path]:
+    """Every version of `name` in `folder`, newest first. An unstamped file (written before
+    the datestamps) counts as the oldest."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    stamped = sorted((p for p in folder.iterdir() if p.is_file() and _stamp_of(p, name)),
+                     key=lambda p: (_stamp_of(p, name), p.name), reverse=True)
+    legacy = folder / name
+    return stamped + ([legacy] if legacy.is_file() else [])
+
+
+def current_doc(folder: Path, name: str) -> Path | None:
+    """The current version of `name`: the newest datestamp, else the unstamped file."""
+    v = doc_versions(folder, name)
+    return v[0] if v else None
+
+
+def prior_doc(folder: Path, name: str, cycle: str) -> Path | None:
+    """The newest version from an EARLIER cycle than `cycle`: what this cycle supersedes."""
+    for p in doc_versions(folder, name):
+        s = _stamp_of(p, name)
+        if s is None or s < cycle:
+            return p
+    return None
+
+
+def adopt_unstamped(folder: Path, cycle: str, short: str) -> list[Path]:
+    """Give each unstamped authored doc in `folder` the datestamp of the cycle that wrote it
+    (`cycle`, read from the stage's config before any new cycle opens), when that cycle has no
+    stamped copy yet. A rename only: the content is not touched, so the old cycle's file stays
+    as it was, now named like the rest. Returns the new paths."""
+    out = []
+    if not cycle or not Path(folder).is_dir():
+        return out
+    for name in STAMPED_DOCS:
+        legacy = Path(folder) / name
+        dst = doc_for_cycle(folder, name, cycle, short)
+        if legacy.is_file() and not dst.exists():
+            legacy.rename(dst)
+            out.append(dst)
+    return out
+
+
+def cycle_docs(root: Path, folder: Path, cycle: str, short: str) -> dict[str, str]:
+    """{NAME: project-relative path} of this cycle's copy of every stamped doc, for prompts and
+    templates: EXPERIMENTS_DOC, METHODS_SCOPE_DOC, FRAMEWORK_DOC, REVIEW_DOC, PROGRESS_DOC,
+    RESULTS_DOC."""
+    keys = {"EXPERIMENTS.md": "EXPERIMENTS_DOC", "METHODS_SCOPE.md": "METHODS_SCOPE_DOC",
+            "framework.dot": "FRAMEWORK_DOC", "REVIEW.md": "REVIEW_DOC",
+            "PROGRESS.md": "PROGRESS_DOC", "RESULTS.md": "RESULTS_DOC"}
+    out = {}
+    for name, key in keys.items():
+        p = doc_for_cycle(folder, name, cycle, short)
+        try:
+            out[key] = str(p.relative_to(root))
+        except ValueError:
+            out[key] = str(p)
+    return out
+
+
+def with_current_docs(text: str, root: Path) -> str:
+    """`text` (a session prompt or template) with every fixed path to a stamped doc —
+    design/designdocs/EXPERIMENTS.md, results/designdocs/REVIEW.md, results/RESULTS.md, … —
+    replaced by the current (newest datestamped) version, where one exists. For prompts that
+    READ another stage's docs; a stage writing its own uses cycle_docs."""
+    root = Path(root)
+    for folder in ("design/designdocs", "results/designdocs", "results"):
+        for name in STAMPED_DOCS:
+            fixed = f"{folder}/{name}"
+            if fixed in text:
+                cur = current_doc(root / folder, name)
+                if cur is not None:
+                    text = text.replace(fixed, str(cur.relative_to(root)))
+    return text
+
+
+def cycle_doc(folder: Path, name: str, cycle: str, short: str) -> Path:
+    """The file to read and write for `name` in this cycle: its datestamped copy; or, on a
+    project that has never had a stamped copy, the unstamped file it already uses (so an
+    in-flight cycle carries on where it is). The returned path may not exist yet."""
+    stamped = doc_for_cycle(folder, name, cycle, short)
+    if stamped.exists():
+        return stamped
+    legacy = Path(folder) / name
+    if legacy.is_file() and all(_stamp_of(p, name) is None for p in doc_versions(folder, name)):
+        return legacy
+    return stamped

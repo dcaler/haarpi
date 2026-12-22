@@ -15,7 +15,7 @@ analytical framework. Heavy human involvement is the point; it is a conversation
 The design stage already committed the **research questions + analytical approach** (the prereg).
 raster has already **built the tooling**. Your job is the executable layer between them: turn the
 analytical approach into a set of **runnable experiments**, written to
-`designdocs/experiments.yaml` (executable) and mirrored in `designdocs/EXPERIMENTS.md`
+`designdocs/experiments.yaml` (executable) and mirrored in `{{EXPERIMENTS_DOC}}`
 (human-facing). The atomic unit is the **experiment**: one question + one design + one metric +
 planned outputs = one finding.
 
@@ -69,7 +69,7 @@ you go:
 ## 3. Hand off to conduct
 
 When the design is settled and the user has confirmed the compute:
-- Mirror the experiments in `EXPERIMENTS.md`, add a row per experiment to `PROGRESS.md`.
+- Mirror the experiments in `{{EXPERIMENTS_DOC}}`, add a row per experiment to `{{PROGRESS_DOC}}`.
 - Offer BOTH ways to run:
   - **Locally** — `rayleigh conduct <id>` per experiment, then `rayleigh process`.
   - **At scale** — `rayleigh queue` submits the whole chain to trundlr (one `conduct` node per

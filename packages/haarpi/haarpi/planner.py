@@ -2958,6 +2958,12 @@ def _advance(root: Path, m: project.Manifest, client, tr_cfg: dict) -> list[str]
             # retype. Nothing claims it regardless — neither the human nor the Claude resource
             # has a runner — so carrying it costs nothing and saves the person opening the
             # task from looking up a verb the task already knows.
+            if moved and stage == "design":
+                # A re-open is a new cycle: the earlier cycle's docs stay beside the new ones,
+                # superseded, never rewritten (2026-12-22).
+                verb += " --new-cycle"
+                blurb += (f". Re-opened on {', '.join(moved.values())}: a new cycle, written beside "
+                          f"the earlier one's datestamped docs, which stay as they were")
             client.create_task(
                 f"{tool} {label}", m.trundlr_project_id,
                 command=f"haarpi {tool} {verb}",
@@ -3156,7 +3162,8 @@ def run_next(root: Path, stage: str | None = None, file: Path | None = None,
         if stage == "design" and deliverable == "scope" \
                 and project.methods_scope_brief(root, m) is None:
             print(f"haarpi next: the framework reads clean, but there is no "
-                  f"{project.METHODS_SCOPE} in {m.stages['design']['dir']}/designdocs/.\n"
+                  f"{project.design_cycle(root, m) or '{cycle}'}_{m.short_title}_{project.METHODS_SCOPE} in "
+                  f"{m.stages['design']['dir']}/designdocs/ (this cycle's).\n"
                   f"  Name the methodological families this approach has to defend — the "
                   f"distance measure, the estimator, the validation procedure — and what it "
                   f"needs to be able to answer about each.\n"

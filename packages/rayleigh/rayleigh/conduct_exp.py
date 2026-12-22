@@ -706,7 +706,8 @@ def _code_sha(code_dir: Path) -> str:
 def _update_progress(results: Path, eid: str, mark: str) -> None:
     """Best-effort: set the experiment's row status in PROGRESS.md to `mark` (✅/🟦/❌).
     Skips quietly if the table structure doesn't match (it's an authored doc — never corrupt it)."""
-    p = results / "designdocs" / "PROGRESS.md"
+    from rayleigh.spec import results_doc
+    p = results_doc(results, "PROGRESS.md")          # this cycle's, datestamped
     if not p.is_file():
         return
     lines = p.read_text().splitlines()

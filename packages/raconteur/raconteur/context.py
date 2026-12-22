@@ -264,8 +264,8 @@ def find_results_file(results_dir: Path) -> Path | None:
     if candidates:
         candidates.sort(key=lambda t: (t[0], t[1]))
         return candidates[-1][2]
-    working = results_dir / "RESULTS.md"
-    return working if working.is_file() else None
+    from haarpi.designdocs import current_doc      # datestamped since 2026-12-22; newest is current
+    return current_doc(results_dir, "RESULTS.md")
 
 
 def load_results(project_dir: Path, subdir: str = "results") -> str:

@@ -29,7 +29,10 @@ def test_init_authors_into_design_not_results(tmp_path, monkeypatch):
     assert rc == 0
     design = tmp_path / "design"
     assert (design / "designdocs" / "PLANNING.md").is_file()
-    assert (design / "designdocs" / "EXPERIMENTS.md").is_file()
+    from datetime import date
+    today = date.today().strftime("%y%m%d")
+    assert (design / "designdocs" / f"{today}_demo_EXPERIMENTS.md").is_file()   # datestamped
+    assert not (design / "designdocs" / "EXPERIMENTS.md").exists()
     assert (design / "ramus.yaml").is_file()
     assert (design / "output").is_dir()                 # where the minted prereg lands
     assert not (tmp_path / "results").exists()          # conduct's dir is not init's job
@@ -124,3 +127,52 @@ def test_design_renders_the_prereg_on_exit(tmp_path, monkeypatch):
     assert rdesign.run_design(types.SimpleNamespace(dir=str(tmp_path), no_launch=False,
                                                     model="")) == 0
     assert seen == {"short": "Dp", "cycle": "261101", "rung": "prereg"}
+
+
+def test_a_new_cycle_supersedes_the_old_one_without_touching_it(tmp_path, monkeypatch):
+    """Cale, 2026-12-22: "I should not over write, just supersede". The old cycle's unstamped
+    docs take that cycle's datestamp (renamed, content unchanged), its config is kept beside
+    the new one, the new cycle writes its own files, and the session is told which is which."""
+    import yaml
+    from datetime import date
+    today = date.today().strftime("%y%m%d")
+    design = tmp_path / "design"
+    (design / "designdocs").mkdir(parents=True)
+    (design / "designdocs" / "EXPERIMENTS.md").write_text("# August framework\n")
+    (design / "designdocs" / "framework.dot").write_text("digraph old {}\n")
+    (design / "ramus.yaml").write_text(yaml.safe_dump({"project": "demo", "cycle": "260917",
+                                                       "brief": "the September brief"}))
+    monkeypatch.setattr(rinit, "load_config", lambda: Config())
+    monkeypatch.setattr(rinit.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(rinit, "render_prereg", lambda *a, **k: None)
+    seen = {}
+    monkeypatch.setattr(rinit, "launch_session", lambda root, nl, model="", prompt="": seen.update(p=prompt) or 0)
+    assert rinit.run_init(_args(tmp_path, new_cycle=True, no_launch=False)) == 0
+    dd = design / "designdocs"
+    assert (dd / "260917_demo_EXPERIMENTS.md").read_text() == "# August framework\n"
+    assert (dd / "260917_demo_framework.dot").read_text() == "digraph old {}\n"
+    assert not (dd / "EXPERIMENTS.md").exists()
+    assert (dd / f"{today}_demo_EXPERIMENTS.md").is_file()             # the new cycle's own
+    assert "September brief" in (design / "260917_demo_ramus.yaml").read_text()
+    assert yaml.safe_load((design / "ramus.yaml").read_text())["cycle"] == today
+    assert not (design / "archive").exists()                            # nothing archived
+    p = seen["p"]
+    assert f"design/designdocs/{today}_demo_EXPERIMENTS.md" in p
+    assert f"design/designdocs/{today}_demo_METHODS_SCOPE.md" in p
+    assert "design/designdocs/260917_demo_EXPERIMENTS.md" in p and "supersedes" in p
+    assert "design/designdocs/EXPERIMENTS.md" not in p
+
+
+def test_priors_point_the_session_at_the_claims_release_before_an_old_docx(tmp_path, monkeypatch):
+    """FirmPathways (2026-12-22): PRIORS.md indexed only litReview/output/*.docx, so a session
+    re-opened on the new claims release would have grounded itself in the August docx."""
+    out = tmp_path / "litReview" / "output"
+    out.mkdir(parents=True)
+    (out / "260814_demo_litreview.docx").write_bytes(b"x")
+    (out / "261222_demo_litreview.claims.json").write_text("{}")
+    monkeypatch.setattr(rinit, "load_config", lambda: Config())
+    rinit.run_init(_args(tmp_path))
+    priors = (tmp_path / "design" / "designdocs" / "PRIORS.md").read_text()
+    claims = priors.index("261222_demo_litreview.claims.json")
+    assert claims < priors.index("260814_demo_litreview.docx")
+    assert "superseded" in priors

@@ -112,7 +112,8 @@ def log(msg: str) -> None:
 def _scaffold_review_md(results: Path, spec: dict, cycle: str, project: str) -> Path:
     """Create results/designdocs/REVIEW.md if absent — the concrete artifact the human+Claude
     session fills in. Never clobbers an existing review (it is the human's record)."""
-    p = results / "designdocs" / "REVIEW.md"
+    from rayleigh.spec import results_doc
+    p = results_doc(results, "REVIEW.md")            # this cycle's, datestamped
     if p.exists():
         return p
     L = [f"# {project} — Results review (cycle {cycle})", "",
@@ -135,7 +136,8 @@ def _scaffold_review_md(results: Path, spec: dict, cycle: str, project: str) -> 
 
 def _has_report(results: Path) -> bool:
     """review only makes sense once process_outputs has produced a report."""
-    return (results / "RESULTS.md").exists() or bool(list(results.glob("*_results_*.docx")))
+    from haarpi.designdocs import current_doc
+    return current_doc(results, "RESULTS.md") is not None or bool(list(results.glob("*_results_*.docx")))
 
 
 # ── fold-forward: verdicts -> a queued trundlr chain (parseNplan-style) ──────────────
@@ -257,7 +259,8 @@ def fold_forward(root: Path, cfg, args) -> int:
     """After the review session, read the verdicts and queue the follow-on chain."""
     results = root / "results"
     designdocs = results / "designdocs"
-    review_md = designdocs / "REVIEW.md"
+    from rayleigh.spec import results_doc
+    review_md = results_doc(results, "REVIEW.md")
     spec_path = active_spec_path(designdocs)          # picks up the review's experiments_<N>.yaml
     spec = yaml.safe_load(spec_path.read_text()) if spec_path.is_file() else {}
     eids = [str(e.get("id")) for e in spec.get("experiments") or []]
@@ -320,7 +323,8 @@ def _trundlr_meta(results: Path, root: Path, cfg):
 
 def launch_review(root: Path, no_launch: bool, model: str = "") -> int:
     results = root / "results"
-    review_md = results / "designdocs" / "REVIEW.md"
+    from rayleigh.spec import results_doc
+    review_md = results_doc(results, "REVIEW.md")
 
     def manual(reason: str) -> int:
         print(reason)
@@ -336,7 +340,10 @@ def launch_review(root: Path, no_launch: bool, model: str = "") -> int:
     # The review is a strong-reasoning, human-in-the-loop step — launch on the configured design
     # model (default Opus), same as `init`. ("claude"/"default" -> inherit the CLI default.)
     use_model = model if model and model.lower() not in ("claude", "default") else ""
-    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [REVIEW_PROMPT]
+    from haarpi.designdocs import with_current_docs
+    prompt = with_current_docs(REVIEW_PROMPT, root).replace(
+        "results/designdocs/REVIEW.md", str(review_md.relative_to(root)))
+    cmd = ["claude"] + (["--model", use_model] if use_model else []) + [prompt]
     print(f"[rayleigh review] launching an interactive Claude review session "
           f"({use_model or 'default'}) in {root} …")
     # Run from the project root so the session sees results/ (report + data) and code/.

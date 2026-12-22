@@ -615,8 +615,10 @@ def run_process_outputs(args) -> int:
     if dry:
         return 0
 
-    (results / "RESULTS.md").write_text(_build_markdown(project, cycle, brief, items, results))
-    log(f"wrote {(results / 'RESULTS.md').relative_to(root)}")
+    from rayleigh.spec import results_doc
+    rmd = results_doc(results, "RESULTS.md")         # this cycle's report, datestamped
+    rmd.write_text(_build_markdown(project, cycle, brief, items, results))
+    log(f"wrote {rmd.relative_to(root)}")
 
     # Structured hand-off for raconteur (its load_results ingests results/*.json + *.csv).
     (results / "findings.json").write_text(_build_findings(project, cycle, brief, items, results))

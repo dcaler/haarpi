@@ -722,7 +722,8 @@ def test_a_stage_opened_on_a_superseded_input_and_never_released_is_reopened(pro
     board = _Board([{"title": "rayleigh design session", "status": "done", "project_id": m.trundlr_project_id}])
     got = planner._advance(proj, m, board, {})
     assert got == [f"design (re-opened on {rel.name})"]
-    assert board.created[0]["command"] == "haarpi ramus init"
+    assert board.created[0]["command"] == "haarpi ramus init --new-cycle"     # supersede, not rewrite
+    assert rel.name in board.created[0]["description"]
     last = [e for e in project.list_plans(proj) if e.get("type") == "opened"][-1]
     assert last["bindings"] == {"litreview": rel.name} and last["reopened_on"] == {"litreview": rel.name}
     assert planner._advance(proj, m, board, {}) == []                   # once per release
