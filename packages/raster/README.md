@@ -98,7 +98,11 @@ raster test  M2.T1              # re-run one task's unit test (assessment only)
 frozen Phase-0 tests, bounded repair loop that climbs an **escalation ladder**
 (`worker` → `strong` −think → `strong` +think — model *and* reasoning escalate
 together, think-off-first / think-on-retry), commit-and-push on each green
-task/gate). A task's `worker` is its starting tier *and* its floor — assign it by
+task/gate). A Phase 0 task is shown the `DESIGN.md` sections for its module (or, for a task
+that builds no product file, the sections its own spec names), and passes only when its tests
+collect AND fit the plan: each product import from the module the plan puts the name in, each
+call matching the plan's signature (`plan_api.py`; `raster lint` runs it over the whole suite).
+A task's `worker` is its starting tier *and* its floor — assign it by
 cost-of-error (see the planning playbook). `plan` launches an interactive Claude
 session seeded with the planning playbook (or `--no-launch` to drive it by hand).
 

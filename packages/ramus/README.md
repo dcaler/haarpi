@@ -30,10 +30,18 @@ to write it off — which is interpretation, and there is nothing here to interp
 
 ```
 ramus init                 # open or continue a cycle, run the framework session (→ scope docx)
-ramus init --new-cycle     # archive this cycle's designdocs/ and open a new datestamp
+ramus init --new-cycle     # open a new datestamped cycle; the old cycle's docs stay beside it
 ramus init --no-launch     # scaffold and write the prompt without launching
 ramus init --name N --brief B   # override the project name / starting brief
 ramus design               # after the methods review: bind the methods (→ prereg docx)
 ```
 
 Or through the umbrella: `haarpi ramus init`.
+
+The documents a session writes carry the cycle's datestamp
+(`designdocs/{cycle}_{short}_EXPERIMENTS.md`, `…_METHODS_SCOPE.md`, `…_framework.dot`); the newest
+is current, and an earlier cycle's copy is superseded, never edited. `--new-cycle` archives
+nothing: a pre-datestamp file takes its own cycle's stamp (content unchanged), and the old
+`ramus.yaml` is kept as `{cycle}_{short}_ramus.yaml`. `PLANNING.md` and `PRIORS.md` are
+regenerated each run and stay unstamped; `PRIORS.md` lists the gate's claims release first as
+the minted literature.

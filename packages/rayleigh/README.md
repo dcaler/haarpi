@@ -60,7 +60,8 @@ the pipeline's highest-reasoning step; use `fable` for the hardest, `sonnet` for
   heavy human involvement. rayleigh never refuses to run and never auto-judges; honesty
   lives in **reporting** (`mode: confirmatory | exploratory`, support/refute stated plainly).
 - **Iteration = sequential cycles.** A `{YYMMDD}` datestamp marks a research direction;
-  `rayleigh init --new-cycle` opens a new one and archives the prior.
+  a new design cycle (`ramus init --new-cycle`) is a new experiments cycle, and the prior
+  cycle's docs stay beside the new ones under their own datestamp.
 
 ## Start a cycle
 
@@ -70,7 +71,7 @@ Run **from the project root** (alongside `code/`, and any `paper/` / `litReview/
 cd ~/work/260623_myproject
 rayleigh init                 # scaffold results/, index priors, launch the design session
 rayleigh init --no-launch     # scaffold only; print the playbook path to drive it yourself
-rayleigh init --new-cycle     # roll to a fresh {YYMMDD} cycle, archiving the prior one
+# a new cycle follows the design's: ramus init --new-cycle, then rayleigh plan
 ```
 
 `init` scaffolds `results/` (a working folder — *not* its own git repo):
@@ -80,12 +81,13 @@ results/
   rayleigh.yaml               # machinery: code/ location, cycle, brief (git-ignored)
   designdocs/
     PLANNING.md               # the design playbook the Claude session follows
-    EXPERIMENTS.md            # human-facing design doc (authored in the session)
+    {cycle}_{short}_EXPERIMENTS.md   # human-facing design doc (authored in the session)
     experiments.yaml          # the executable spec (authored in the session)
-    PROGRESS.md               # experiment status mirror
+    {cycle}_{short}_PROGRESS.md      # experiment status mirror
+    {cycle}_{short}_REVIEW.md        # your verdicts, from `rayleigh review`
   data/                       # conduct_exp writes here
   figures/                    # process_outputs writes here
-  archive/<cycle>/            # --new-cycle moves the prior cycle here
+  {cycle}_{short}_RESULTS.md  # the cycle's report (earlier cycles' stay beside it)
 ```
 
 Then the interactive session reads `designdocs/PLANNING.md`, inspects `code/` to establish
@@ -139,7 +141,7 @@ and pivot tables — with an honest **finding** (observed summary next to the pr
 It writes two kinds of deliverable, because rayleigh's reason to exist is to feed **raconteur**:
 
 - **For raconteur** (its `load_results()` ingests `results/` `*.md`/`*.json`/`*.csv`):
-  `RESULTS.md` (prose), **`findings.json`** (structured per-experiment — prereg + observed
+  `{cycle}_{short}_RESULTS.md` (prose), **`findings.json`** (structured per-experiment — prereg + observed
   finding + pointers to each figure/table), and **`tables/*.csv`** (the aggregated numbers).
 - **For you**: the datestamped `results/{cycle}_{project}_results_ra.docx` (your ra/DCR
   annotation cycle; degrades to Markdown-only if python-docx is absent).

@@ -304,6 +304,10 @@ is written in four labelled parts:
 A section missing a part goes back for revision. The choice is the review's
 recommendation; `ramus design` binds it in the preregistration.
 
+A methods review's config is seeded from the design cycle's scope, once per cycle: a new
+cycle's scope seeds `{cycle}_{short}_methodsreview.yaml` beside the earlier config, which
+stays as it was, and revisions within the cycle number on from there.
+
 So a review is a **kind**: a folder, a config stem, and a deliverable infix.
 `litReview/litrev.yaml` mints a `litreview`; `methodsReview/methodsreview.yaml`
 mints a `methodsreview`. The infixes differ because `methods` already belongs to
@@ -485,6 +489,17 @@ The human redlines each rung; any severity of comment re-opens the session that
 authored it rather than patching the document, because a design is a set of
 decisions, not prose.
 
+**A new cycle supersedes; it never overwrites or archives.** The documents a session
+writes carry the cycle's datestamp — `261222_FirmPathways_EXPERIMENTS.md` beside
+`260917_FirmPathways_EXPERIMENTS.md`, and the same for `METHODS_SCOPE.md`,
+`framework.dot`, and rayleigh's `EXPERIMENTS.md`, `PROGRESS.md`, `REVIEW.md` and
+`RESULTS.md`. The newest datestamp is current; an earlier one is never written again.
+`ramus init --new-cycle` gives a pre-datestamp file its own cycle's stamp (content
+unchanged) and keeps the old `ramus.yaml` beside the new one. A design stage opened on a
+literature review that has since been superseded, and that never released, re-opens on
+the new release as a new cycle: before, it fell between the opening rule and the refresh
+rule, and the chain stopped without saying so.
+
 This stage is **preregistration**: it is released before the code that satisfies
 it exists.
 
@@ -493,7 +508,11 @@ it exists.
 A live session authors `DESIGN.md` and decomposes it into tasks (`tasks.yaml`); it
 runs nothing on the GPU, and its last act is `raster queue`, which puts the tasks on
 trundlr as a graph of their real prerequisites. The queued Phase 0 freezes the test
-suite, and a `freeze-review` gate checks it before any implementation runs. From there a
+suite, and a `freeze-review` gate checks it before any implementation runs. Each
+test-writing task is shown the part of `DESIGN.md` that defines its module's interfaces,
+and passes only when its tests both load and fit the plan: every name imported from the
+product comes from the module the plan puts it in, and every call matches the plan's
+signature. `raster lint` runs the same check over the whole suite. From there a
 local-LLM doer implements each task against its frozen unit test, climbing an escalation
 ladder on repeated failure rather than editing the tests to pass. Tasks that do not depend
 on each other run side by side on the GPU pool, each in its own git worktree, and land on
@@ -704,7 +723,8 @@ and then resends. It spends no retry, because an outage says nothing about the
 request. A stream cut off mid-answer is never returned as if it were the whole
 answer. Zotero requests retry through network outages the same way. Both waits
 default to 30 minutes (`HAARPI_OLLAMA_OUTAGE_WAIT`, `HAARPI_ZOTERO_OUTAGE_WAIT`;
-0 turns them off).
+0 turns them off). A model that cannot reason, asked to, is asked again once without
+reasoning rather than failing every request.
 
 ### The document revision chain
 
