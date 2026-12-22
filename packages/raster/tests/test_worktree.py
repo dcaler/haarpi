@@ -122,3 +122,26 @@ def test_the_queue_follows_depends_on_not_one_line():
     assert by[("task", "M1.T1")] == by[("task", "M1.T2")] == ["freeze-review", "G0"]
     assert by[("gate", "G1")] == ["M1.T1", "M1.T2"]
     assert by[("checkpoint", "final")] == ["GP0", "G0", "G1"]
+
+
+def test_hardening_sits_after_each_module_and_the_next_waits_on_it(monkeypatch):
+    # bake-off B4, lever B (Cale, 2026-12-22): after each module, before the next builds on it
+    monkeypatch.delenv("RASTER_HARDEN", raising=False)
+    spec = {"meta": {"harden": True}, "modules": [
+        {"id": "P0", "tasks": [{"id": "P0.M0", "depends_on": []}, {"id": "P0.M1", "depends_on": []}]},
+        {"id": "M0", "tasks": [{"id": "M0.T1", "depends_on": ["P0.M1"]}], "gate": {"id": "G0"}},
+        {"id": "M1", "tasks": [{"id": "M1.T1", "depends_on": ["M0.T1"]}]},
+    ], "final_checkpoint": "all"}
+    p = Project(root=None, code=None, cfg=Config(), ry={}, spec=spec)
+    chain = linearize(p, "raster")
+    deps = dependencies(chain)
+    by = {(c["kind"], c["id"]): [chain[k]["id"] for k in d] for c, d in zip(chain, deps)}
+    assert by[("harden", "HM0")] == ["G0"]
+    assert by[("task", "M1.T1")] == ["freeze-review", "HM0"]
+    assert by[("harden", "HM1")] == ["M1.T1"]                 # no gate: after its tasks
+    assert "HM0" in by[("checkpoint", "final")] and "HM1" in by[("checkpoint", "final")]
+    assert not any(c["kind"] == "harden" and c["module"] == "P0" for c in chain)
+    cmd = next(c for c in chain if c["id"] == "HM0")["command"]
+    assert cmd == "raster harden M0"
+    p.spec["meta"]["harden"] = False
+    assert not any(c["kind"] == "harden" for c in linearize(p, "raster"))

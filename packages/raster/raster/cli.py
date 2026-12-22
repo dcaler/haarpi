@@ -56,6 +56,10 @@ def build_parser() -> argparse.ArgumentParser:
     freeze_review = sub.add_parser("freeze-review",
                                    help="pre-queue gate: lint + executed red-before-green over the frozen suite")
     _common(freeze_review)
+    harden = sub.add_parser("harden",
+                            help="after a module passes: plant wrong versions of its rules, add tests that catch them")
+    harden.add_argument("module", help="module id, e.g. M2")
+    _common(harden)
 
     handoff = sub.add_parser("handoff",
                              help="emit a Methods Digest (for raconteur) from DESIGN.md + tasks.yaml + frozen tests")
@@ -95,6 +99,9 @@ def main(argv=None) -> int:
     if args.cmd == "lint":
         from raster.freezelint import run_lint
         return run_lint(args)
+    if args.cmd == "harden":
+        from raster.harden import run_harden
+        return run_harden(args)
     if args.cmd == "freeze-review":
         from raster.freeze_review import run_freeze_review
         return run_freeze_review(args)

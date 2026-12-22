@@ -127,6 +127,30 @@ def _freeze_review_item(exec_cmd: str, cpu) -> dict:
     }
 
 
+def hardening_on(project) -> bool:
+    """Lever B of bake-off B4 (Cale, 2026-12-22: after each module): on by `meta.harden: true` in
+    tasks.yaml or RASTER_HARDEN=1, until B4 has measured it."""
+    env = os.environ.get("RASTER_HARDEN")
+    if env is not None:
+        return env not in ("0", "false", "no", "")
+    return bool((project.meta or {}).get("harden"))
+
+
+def _harden_item(mid: str, exec_cmd: str, gpu) -> dict:
+    return {
+        "id": f"H{mid}",
+        "title": f"raster: harden {mid}",
+        "description": f"harden {mid}: plant wrong versions of the plan's rules in the passed code, "
+                       f"add tests that catch them (checked against the plan)",
+        "command": f"{exec_cmd} harden {mid}",
+        "resource": gpu,
+        "resources": [gpu],
+        "kind": "harden",
+        "module": mid,
+        "duration": 2.0,
+    }
+
+
 def linearize(project, exec_cmd: str) -> list:
     res = project.execution.get("resources", {}) or {}
     gpu = res.get("gpu", project.cfg.gpu_resource)
@@ -177,6 +201,8 @@ def linearize(project, exec_cmd: str) -> list:
                 "depends_on": list(g.get("depends_on") or []),
                 "duration": _budgeted(estimate_hours("gate", ""), g),
             })
+        if is_impl_module and m.get("tasks") and hardening_on(project):
+            chain.append(_harden_item(m["id"], exec_cmd, gpu))
     fck = project.spec.get("final_checkpoint")
     if fck:                              # a whole-system sign-off after the last module
         chain.append(_checkpoint_item("final", _checkpoint_text(fck), reviewers))
@@ -200,8 +226,10 @@ def dependencies(chain: list) -> list[list[int]]:
         if c["kind"] in ("task", "gate") or c["id"] == "freeze-review":
             at[c["id"]] = i
     module_of = {c["id"]: c["module"] for c in chain if c["kind"] == "task"}
-    tasks_of, gate_of, ck_of = {}, {}, {}
+    tasks_of, gate_of, ck_of, harden_of = {}, {}, {}, {}
     for i, c in enumerate(chain):
+        if c["kind"] == "harden":
+            harden_of[c["module"]] = i
         if c["kind"] == "task":
             tasks_of.setdefault(c["module"], []).append(i)
         elif c["kind"] == "gate" and c.get("module"):
@@ -213,12 +241,16 @@ def dependencies(chain: list) -> list[list[int]]:
     def resolve(dep: str, mid: str | None) -> list[int]:
         if dep in module_of:                                  # a task
             other = module_of[dep]
+            if other != mid and other in harden_of:           # trusted once hardened
+                return [harden_of[other]]
             if other != mid and other in gate_of:
                 return [gate_of[other]]
             return [at[dep]]
         if dep in at:                                         # a gate (or freeze-review)
             return [at[dep]]
         if dep in tasks_of:                                   # a module
+            if dep in harden_of:
+                return [harden_of[dep]]
             return [gate_of[dep]] if dep in gate_of else list(tasks_of[dep])
         return []                                             # unknown: `raster lint` names it
 
@@ -242,13 +274,15 @@ def dependencies(chain: list) -> list[list[int]]:
         elif c["kind"] == "gate" and c["id"] != "freeze-review":
             d = list(tasks_of.get(mid, [])) + [k for dep in c.get("depends_on", [])
                                                for k in resolve(dep, mid)]
+        elif c["kind"] == "harden":
+            d = [gate_of[mid]] if mid in gate_of else list(tasks_of.get(mid, []))
         elif c["id"] == "freeze-review":
             d = [j for m, js in tasks_of.items() if str(m).startswith("P0") for j in js]
             d += [g for m, g in gate_of.items() if str(m).startswith("P0")]
         elif c["kind"] == "checkpoint" and mid:
             d = external(mid) + ([fr] if impl and fr is not None else [])
         else:                                                 # the final checkpoint
-            d = list(gate_of.values()) or [j for js in tasks_of.values() for j in js]
+            d = (list(gate_of.values()) + list(harden_of.values())) or [j for js in tasks_of.values() for j in js]
         d = sorted({k for k in d if k != i})
         if not d and i:
             d = [i - 1] if c["kind"] == "checkpoint" else []
