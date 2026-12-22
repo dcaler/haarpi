@@ -917,6 +917,23 @@ def test_lint_deliverable_blind_tests_clean_when_referenced(tmp_path):
     assert lint_deliverable_blind_tests(code, "pkg", _blind_spec(["configs/demo.yaml"])) == []
 
 
+def test_lint_deliverable_blind_tests_accepts_a_built_path(tmp_path):
+    # B3 (2026-12-22): every run was flagged for dw.yaml in a test that loaded all three YAMLs
+    # through f"{model}.yaml"; a test that spells neither the stem nor the extension still is.
+    from raster.freezelint import lint_deliverable_blind_tests
+    code = tmp_path / "code"
+    tests = code / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_demo.py").write_text(
+        "MODELS = ('schelling', 'dw')\n"
+        "def test_yaml(tmp_path):\n"
+        "    for m in MODELS:\n"
+        "        assert (tmp_path / f'{m}.yaml').name\n")
+    spec = _blind_spec(["reg/schelling.yaml", "reg/dw.yaml", "reg/sugarscape.yaml"])
+    v = lint_deliverable_blind_tests(code, "pkg", spec)
+    assert len(v) == 1 and "sugarscape.yaml" in v[0]
+
+
 def test_lint_deliverable_blind_tests_ignores_py_and_packaging(tmp_path):
     from raster.freezelint import lint_deliverable_blind_tests
     code = tmp_path / "code"

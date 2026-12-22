@@ -748,6 +748,17 @@ _NON_ARTIFACT_FILES = {
 }
 
 
+def _built_reference(src: str, base: str) -> bool:
+    """A test that builds the deliverable's path rather than spelling it: the stem as a string
+    literal and the extension elsewhere (`for model in ("schelling", "dw", "sugarscape"): ...
+    f"{model}.yaml"`). Every B3 run (review 2363, 2026-12-22) was flagged for never referencing
+    dw.yaml in a test that loaded all three YAMLs that way."""
+    stem, dot, ext = base.rpartition(".")
+    if not (stem and dot and ext):
+        return False
+    return bool(re.search(r"[\'\"]" + re.escape(stem) + r"[\'\"]", src)) and f".{ext}" in src
+
+
 def lint_deliverable_blind_tests(code, package: str, spec: dict) -> list:
     """A build task's frozen test that never references its own DATA/CONFIG/ASSET deliverable can't
     be exercising it — and that's two defects at once (deliverable-blind guidance, II/JJ/KK;
@@ -790,7 +801,7 @@ def lint_deliverable_blind_tests(code, package: str, spec: dict) -> list:
                 if (rel.endswith("/") or rel.endswith(".py") or rel.startswith("tests/")
                         or rel == test_rel or base.lower() in _NON_ARTIFACT_FILES):
                     continue
-                if rel not in src and base not in src:
+                if rel not in src and base not in src and not _built_reference(src, base):
                     violations.append(
                         f"{tid}: frozen test {test_rel} never references its deliverable {rel!r} "
                         f"(no {base!r} anywhere in the test) — it cannot exercise the artifact, so it "
