@@ -105,3 +105,16 @@ def test_an_edit_that_does_not_match_the_code_is_skipped(tmp_path):
     assert not harden.apply_edit(p.code, {"file": "pkg/grower.py", "old": "nothing like it", "new": "x"})
     assert harden._json_list('noise [{"file": "a", "old": "b", "new": "c"}] noise') == [
         {"file": "a", "old": "b", "new": "c"}]
+
+
+def test_on_the_bench_tests_that_fail_on_the_code_are_set_aside(tmp_path, monkeypatch):
+    p = _project(tmp_path)
+    with open(p.code / "tests/test_grower.py", "a") as f:
+        f.write("\ndef test_wrong_expectation():\n    assert grow(1, 5) == 3\n")
+    _fake(monkeypatch)
+    assert harden.harden(p, p, "M1") == 1                     # raster's own flow: refuses
+    monkeypatch.setattr(harden, "SET_ASIDE_FAILING", True)
+    assert harden.harden(p, p, "M1") == 0
+    rep = _report(p)
+    assert rep["set_aside"] == ["tests/test_grower.py::test_wrong_expectation"]
+    assert len(rep["kept"]) == 1

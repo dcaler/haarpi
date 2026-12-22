@@ -37,6 +37,11 @@ from raster.spec import find_task, load_project, module_by_id
 MUTANTS_PER_RULE = int(os.environ.get("RASTER_HARDEN_MUTANTS", 2))
 TEST_ATTEMPTS = int(os.environ.get("RASTER_HARDEN_ATTEMPTS", 2))
 RUN_TIMEOUT = int(os.environ.get("RASTER_HARDEN_TIMEOUT", 600))
+# In raster's own flow the module's tests pass on its code (its gate did). On the bake-off bench the
+# "implementation" is the reference build, which fails some of a run's tests; with this set, those
+# tests are set aside (deselected) rather than the step refusing to run.
+SET_ASIDE_FAILING = os.environ.get("RASTER_HARDEN_SET_ASIDE_FAILING", "0") not in ("0", "false", "no", "")
+_DESELECT: list[str] = []
 
 
 # ── what the module is ──────────────────────────────────────────────────────────
@@ -72,12 +77,32 @@ def run_tests(code: Path, files: list[str], timeout: int = RUN_TIMEOUT) -> tuple
     files = [f for f in files if (Path(code) / f).is_file()]
     if not files:
         return True, "no tests"
+    files = [f for f in files if f not in _DESELECT]
     cmd = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *files]
+    for node in _DESELECT:
+        if "::" in node:
+            cmd += ["--deselect", node]
     try:
         p = subprocess.run(cmd, cwd=code, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, f"timed out after {timeout}s"
     return p.returncode == 0, p.stdout + p.stderr
+
+
+def failing_tests(code: Path, files: list[str], timeout: int = RUN_TIMEOUT) -> list[str]:
+    """Node ids that fail on this code, and whole files that do not collect."""
+    files = [f for f in files if (Path(code) / f).is_file()]
+    cmd = [sys.executable, "-m", "pytest", "-q", "-rfE", "-p", "no:cacheprovider", *files]
+    try:
+        p = subprocess.run(cmd, cwd=code, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return list(files)
+    out = []
+    for line in (p.stdout + p.stderr).splitlines():
+        m = re.match(r"(?:FAILED|ERROR) (\S+?)(?: - .*)?$", line.strip())
+        if m:
+            out.append(m.group(1))
+    return sorted(set(out))
 
 
 def apply_edit(code: Path, edit: dict) -> bool:
@@ -197,7 +222,13 @@ def harden(project, main, mid: str) -> int:
     if not rs:
         log(f"harden {mid}: no rules for this module in the plan — nothing to do")
         return _finish(project, main, mid, report, t0, hfile, kept=False)
+    _DESELECT.clear()
     ok, out = run_tests(code, tests + [hfile])
+    if not ok and SET_ASIDE_FAILING:
+        _DESELECT.extend(failing_tests(code, tests + [hfile]))
+        report["set_aside"] = list(_DESELECT)
+        log(f"  harden {mid}: {len(_DESELECT)} test(s)/file(s) fail on this code and are set aside")
+        ok, out = run_tests(code, tests + [hfile])
     if not ok:
         log(f"FAILED harden {mid}: the module's own tests fail on its code, so a wrong version cannot be "
             f"told from the right one:\n{out[-2000:]}")
