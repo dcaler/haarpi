@@ -2889,15 +2889,55 @@ def _queue_deck_formats(root: Path, m: project.Manifest, client, tr_cfg: dict) -
     return queued
 
 
+def _session_open(client, m: project.Manifest, stage: str) -> bool:
+    """Is a task for this stage still open on the board (not done)? Read so a re-open never
+    puts a second session beside one that is still waiting to be run."""
+    tool = m.stages[stage].get("tool", "")
+    label = _OPENING.get(stage, ("", "design session", ""))[1]
+    try:
+        tasks = client.tasks_for_project(m.trundlr_project_id)
+    except Exception:
+        return True                     # can't see the board: don't risk a duplicate
+    for t in tasks:
+        if t.get("status") == "done" or t.get("project_id", m.trundlr_project_id) != m.trundlr_project_id:
+            continue
+        title = t.get("title", "")
+        parsed = _parse_title(title)
+        if title == f"{tool} {label}" or (parsed and parsed[0] == stage):
+            return True
+    return False
+
+
+def _superseded(root: Path, m: project.Manifest, stage: str, record: dict) -> dict:
+    """The inputs whose release has changed since the stage was opened on them: {stage: new}."""
+    was = record.get("bindings") or {}
+    now = _current_bindings(root, m, stage)
+    return {s: now[s] for s in now if s in was and was[s] != now[s]}
+
+
 def _advance(root: Path, m: project.Manifest, client, tr_cfg: dict) -> list[str]:
-    """After a mint: open any downstream stage that just became unlocked."""
+    """After a mint: open any downstream stage that just became unlocked, and re-open one that
+    was opened but never released when an input it was opened on has been superseded.
+
+    A stage opened on an old input that never released fell between both rules: this one skipped
+    it as already opened, and _refresh_stale only re-fires stages that have a release. FirmPathways
+    (2026-12-22): design was opened on the August literature review, its session ended with no
+    prereg, and the new claims release (1928) opened nothing, saying nothing."""
     opened = []
-    done = {e.get("stage") for e in project.list_plans(root) if e.get("type") == "opened"}
+    last_open: dict[str, dict] = {}
+    for e in project.list_plans(root):
+        if e.get("type") == "opened":
+            last_open[e.get("stage")] = e
     for stage, spec in m.stages.items():
-        if stage in done or not spec.get("inputs"):
+        if not spec.get("inputs"):
             continue
         if project.latest_release(root, m, stage) or project.in_flight(root, m, stage):
             continue
+        moved = {}
+        if stage in last_open:
+            moved = _superseded(root, m, stage, last_open[stage])
+            if not moved or _session_open(client, m, stage):
+                continue
         if not project.unlocked(root, m, stage):
             continue
         if stage == "deck" and not _has_assembled_submission(root, m):
@@ -2943,8 +2983,9 @@ def _advance(root: Path, m: project.Manifest, client, tr_cfg: dict) -> list[str]
                         ["onepager", "venue", "comment"] if stage == "paper" else ["comment"],
                         tr_cfg, description="Stage opened: inputs released.")
         project.record_plan(root, {"type": "opened", "stage": stage,
-                                   "bindings": _current_bindings(root, m, stage)})
-        opened.append(stage)
+                                   "bindings": _current_bindings(root, m, stage),
+                                   **({"reopened_on": moved} if moved else {})})
+        opened.append(f"{stage} (re-opened on {', '.join(moved.values())})" if moved else stage)
     return opened
 
 

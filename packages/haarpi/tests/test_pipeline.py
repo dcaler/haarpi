@@ -690,3 +690,51 @@ def test_a_dirty_scope_reopens_the_framework_session(proj, servers):
     before = len(tr.tasks)
     assert planner.run_next(proj) == 0
     assert tr.tasks[before]["command"] == "haarpi ramus init"
+
+
+class _Board:
+    """Just enough trundlr for _advance: what is on the board, and what gets created."""
+    def __init__(self, tasks=()):
+        self.tasks, self.created = list(tasks), []
+
+    def tasks_for_project(self, pid):
+        return self.tasks
+
+    def create_task(self, title, pid, **kw):
+        self.created.append({"title": title, **kw})
+        return {"id": len(self.created)}
+
+
+def _released_litreview(proj, m, date):
+    rel = m.output_dir(proj, "litreview") / f"{date}_myproj_litreview.docx"
+    _make_markup(rel, resolved=True)                          # token-free name == a release
+    return rel
+
+
+def test_a_stage_opened_on_a_superseded_input_and_never_released_is_reopened(proj, servers):
+    """FirmPathways (1928, 2026-12-22): design was opened on the August review, its session
+    ended with no prereg, and the new claims release opened nothing. It re-opens on the new one,
+    once, and says what it re-opened on."""
+    m = project.load_manifest(proj)
+    project.record_plan(proj, {"type": "opened", "stage": "design",
+                               "bindings": {"litreview": "260814_myproj_litreview.md"}})
+    rel = _released_litreview(proj, m, "261222")
+    board = _Board([{"title": "rayleigh design session", "status": "done", "project_id": m.trundlr_project_id}])
+    got = planner._advance(proj, m, board, {})
+    assert got == [f"design (re-opened on {rel.name})"]
+    assert board.created[0]["command"] == "haarpi ramus init"
+    last = [e for e in project.list_plans(proj) if e.get("type") == "opened"][-1]
+    assert last["bindings"] == {"litreview": rel.name} and last["reopened_on"] == {"litreview": rel.name}
+    assert planner._advance(proj, m, board, {}) == []                   # once per release
+
+
+def test_no_reopen_while_its_session_is_still_on_the_board_or_nothing_moved(proj, servers):
+    m = project.load_manifest(proj)
+    rel = _released_litreview(proj, m, "261222")
+    project.record_plan(proj, {"type": "opened", "stage": "design", "bindings": {"litreview": rel.name}})
+    assert planner._advance(proj, m, _Board(), {}) == []                 # opened on this very release
+    project.record_plan(proj, {"type": "opened", "stage": "design",
+                               "bindings": {"litreview": "260814_myproj_litreview.md"}})
+    waiting = _Board([{"title": "ramus analytical framework", "status": "todo",
+                       "project_id": m.trundlr_project_id}])
+    assert planner._advance(proj, m, waiting, {}) == [] and not waiting.created
