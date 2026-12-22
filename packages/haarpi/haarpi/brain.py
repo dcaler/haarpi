@@ -127,6 +127,26 @@ def ensure_ollama(url: str, tool: str = "haarpi") -> bool:
     return True
 
 
+class Reply(str):
+    """A reply's text, carrying the reasoning that came before it. `capped` is set when the
+    reasoning was cut at the caller's cap before any output arrived; `answered_after` when the
+    text came from a second turn asking for the answer (see chat's answer_when_silent)."""
+    thinking: str = ""
+    capped: bool = False
+    answered_after: str = ""
+
+    @classmethod
+    def of(cls, text: str, thinking: str = "", capped: bool = False, answered_after: str = ""):
+        r = cls(text)
+        r.thinking, r.capped, r.answered_after = thinking, capped, answered_after
+        return r
+
+
+# The reasoning shown back when a model is asked for the answer it never wrote: its last part,
+# where the plan it settled on is, sized to leave the window room for the answer.
+SILENT_REASONING_TAIL_CHARS = _env_int("SILENT_REASONING_TAIL_CHARS", 24000)
+
+
 class ContextOverflow(RuntimeError):
     """The reply ran out of window: Ollama stopped because prompt + reasoning + output filled
     num_ctx. What arrived is a fragment (a file cut off mid-way, a JSON object never closed),
@@ -289,14 +309,16 @@ def _fit_explicit_ctx(prompt_chars: int, num_ctx: int, model: str, tool: str) ->
 
 
 def _stream_once(host: str, model: str, payload: dict, label: str, tool: str,
-                 timeout: int) -> str:
+                 timeout: int, think_cap: int | None = None) -> str:
     req = urllib.request.Request(
         f"{host.rstrip('/')}/api/chat",
         data=json.dumps(payload).encode(), method="POST",
         headers={"Content-Type": "application/json"},
     )
     chunks: list[str] = []
+    thoughts: list[str] = []
     think_chars = 0
+    capped = False
     start = last_beat = time.monotonic()
     first_content_at = None
     final: dict = {}
@@ -311,7 +333,10 @@ def _stream_once(host: str, model: str, payload: dict, label: str, tool: str,
                 raise RuntimeError(f"ollama error: {obj['error']}")
             msg = obj.get("message", {})
             piece = msg.get("content", "")
-            think_chars += len(msg.get("thinking", "") or "")
+            thought = msg.get("thinking", "") or ""
+            if thought:
+                thoughts.append(thought)
+                think_chars += len(thought)
             if piece and first_content_at is None:
                 first_content_at = time.monotonic()
                 log(f"  ollama {model}: first OUTPUT token after "
@@ -328,6 +353,14 @@ def _stream_once(host: str, model: str, payload: dict, label: str, tool: str,
             if obj.get("done"):
                 final = obj
                 break
+            if think_cap and first_content_at is None and think_chars > think_cap:
+                # Closing the stream stops the generation; the caller asks for the answer.
+                capped = True
+                log(f"  ollama {model} {label}: reasoning passed the cap ({think_chars} > "
+                    f"{think_cap} chars) with no output yet — stopping it", tool)
+                break
+    if capped:
+        return Reply.of("", "".join(thoughts), capped=True)
     if not final:
         # a killed ollama can close the socket cleanly; what arrived is a fragment
         raise OllamaOutage(f"ollama stream ended before done "
@@ -344,17 +377,49 @@ def _stream_once(host: str, model: str, payload: dict, label: str, tool: str,
     tps = f"{n_tok / dur:.1f} tok/s" if n_tok and dur else "?"
     log(f"← ollama {model} {label}: done in {fmt_secs(dur)} — {len(text)} output chars, "
         f"{think_chars} reasoning chars, {n_tok or '?'} tokens ({tps})", tool)
-    return text
+    return Reply.of(text, "".join(thoughts))
 
 
 def chat(host: str, model: str, messages: list, *, label: str = "",
          think: bool | None = None, num_ctx: int | None = None,
          temperature: float = 0.1, keep_alive: str | None = None,
          retries: int = 0, tool: str = "haarpi",
-         timeout: int | None = None) -> str:
+         timeout: int | None = None, think_cap: int | None = None,
+         answer_when_silent: bool = False) -> str:
     """One streaming chat call. Streaming keeps the socket fed with tokens so the
     per-chunk timeout applies to the gap between chunks, not the whole (possibly
-    long, cold) generation; a heartbeat keeps a long run visibly alive."""
+    long, cold) generation; a heartbeat keeps a long run visibly alive.
+
+    think_cap stops reasoning that passes that many characters before any output.
+    answer_when_silent: a reply with reasoning but no text (capped, or the model simply
+    stopped) is followed by a second turn that shows the model the end of its reasoning and
+    asks for the answer, with reasoning off. Starting over throws the reasoning away: raster
+    B3 (review 2363, 2026-12-22) lost 5 of qwen3.8's 25 attempts to empty replies that ended
+    normally after ~13k tokens of reasoning."""
+    reply = _chat(host, model, messages, label=label, think=think, num_ctx=num_ctx,
+                  temperature=temperature, keep_alive=keep_alive, retries=retries, tool=tool,
+                  timeout=timeout, think_cap=think_cap)
+    if not answer_when_silent or str(reply).strip() or not getattr(reply, "thinking", ""):
+        return reply
+    why = "passed the reasoning cap" if reply.capped else "reasoned but wrote no answer"
+    tail = reply.thinking[-SILENT_REASONING_TAIL_CHARS:]
+    log(f"  ollama {model} {label}: {why} — asking for the answer, showing it the last "
+        f"{len(tail)} chars of its reasoning (reasoning off)", tool)
+    follow = list(messages) + [{"role": "user", "content": (
+        "You reasoned about the task above but have not written your answer yet. The last part of "
+        "your reasoning was:\n<<<\n" + tail + "\n>>>\n\nWrite the answer now, in exactly the output "
+        "format the task requires. Do not reason further.")}]
+    answer = _chat(host, model, follow, label=f"{label} answer".strip(), think=False,
+                   temperature=temperature, keep_alive=keep_alive, retries=retries, tool=tool,
+                   timeout=timeout)
+    return Reply.of(str(answer), reply.thinking, capped=reply.capped, answered_after=why)
+
+
+def _chat(host: str, model: str, messages: list, *, label: str = "",
+          think: bool | None = None, num_ctx: int | None = None,
+          temperature: float = 0.1, keep_alive: str | None = None,
+          retries: int = 0, tool: str = "haarpi",
+          timeout: int | None = None, think_cap: int | None = None) -> str:
     host = normalize_host(host)
     timeout = timeout or OLLAMA_TIMEOUT
     prompt_chars = sum(len(m.get("content", "")) for m in messages)
@@ -399,7 +464,8 @@ def chat(host: str, model: str, messages: list, *, label: str = "",
     attempt = outages = 0
     while True:
         try:
-            return _stream_once(host, model, payload, label, tool, timeout)
+            return _stream_once(host, model, payload, label, tool, timeout,
+                                **({"think_cap": think_cap} if think_cap else {}))
         except ContextOverflow:
             # A cut-off reply is retried with MORE ROOM, never resent as it was: the same
             # window fills the same way. At the cap it goes to the caller, who must ask for
