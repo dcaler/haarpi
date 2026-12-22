@@ -512,11 +512,20 @@ suite, and a `freeze-review` gate checks it before any implementation runs. Each
 test-writing task is shown the part of `DESIGN.md` that defines its module's interfaces,
 and passes only when its tests both load and fit the plan: every name imported from the
 product comes from the module the plan puts it in, and every call matches the plan's
-signature. `raster lint` runs the same check over the whole suite. From there a
+signature. `raster lint` runs the same check over the whole suite. A project can have the
+tests written rule by rule instead (`meta.authoring.per_rule`): the rules `DESIGN.md` states
+for a module are numbered, put to the model a few at a time, and the task passes only when
+every rule has a test tagged with it. From there a
 local-LLM doer implements each task against its frozen unit test, climbing an escalation
 ladder on repeated failure rather than editing the tests to pass. Tasks that do not depend
 on each other run side by side on the GPU pool, each in its own git worktree, and land on
-main only when green. Module gates keep the frozen tree green as modules land.
+main only when green. Module gates keep the frozen tree green as modules land. With
+`meta.harden` set, `raster harden` runs after each module, before the next builds on it:
+it plants plausible wrong versions of the plan's rules in the passed code, writes a test
+for each one the frozen tests miss, and keeps a test only if it fails on the wrong version,
+passes on the real code, and a model from another family agrees the rule says what it
+asserts. Both modes are being measured in the raster bake-off (B4) before they become the
+default.
 
 The tests are written first and frozen because the alternative — a model that
 can edit its own acceptance criteria — has exactly one failure mode and it is
@@ -724,7 +733,10 @@ request. A stream cut off mid-answer is never returned as if it were the whole
 answer. Zotero requests retry through network outages the same way. Both waits
 default to 30 minutes (`HAARPI_OLLAMA_OUTAGE_WAIT`, `HAARPI_ZOTERO_OUTAGE_WAIT`;
 0 turns them off). A model that cannot reason, asked to, is asked again once without
-reasoning rather than failing every request.
+reasoning rather than failing every request. A model that reasons and then writes
+nothing, or reasons past raster's cap (`RASTER_REASONING_CAP`, 60k characters) with no
+output yet, is asked for its answer in the same conversation, shown the end of its own
+reasoning, rather than started over.
 
 ### The document revision chain
 

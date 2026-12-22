@@ -15,6 +15,7 @@ raster plan           ▸ launch an interactive Claude session that authors DESI
 raster queue          ▸ tasks.yaml's depends_on -> a trundlr task graph (independent tasks run side by side)
 raster build <id>     ▸ run one coding task (LLM implements/authors vs the frozen test)
 raster test  <id>     ▸ run a gate or a unit-test assessment (no LLM)
+raster harden <M>     ▸ after module M passes: plant wrong versions of its rules, add tests that catch them
 ```
 
 raster lives in the [HAARPi monorepo](https://github.com/dcaler/haarpi) under `packages/raster`. The repos it *builds* each push to
@@ -102,6 +103,18 @@ task/gate). A Phase 0 task is shown the `DESIGN.md` sections for its module (or,
 that builds no product file, the sections its own spec names), and passes only when its tests
 collect AND fit the plan: each product import from the module the plan puts the name in, each
 call matching the plan's signature (`plan_api.py`; `raster lint` runs it over the whole suite).
+With `meta.authoring.per_rule: true` (or `RASTER_PER_RULE=1`) a Phase 0 task is authored rule by
+rule (`rules.py`, `per_rule.py`): the rules `DESIGN.md` states for the module's files are numbered
+(`M2.R7`) and saved under `.haarpi/raster/rules/`; a skeleton ask, one ask per few rules (tests
+tagged `@pytest.mark.rule("M2.R7")`) and one spec ask per file follow, each accepted only if the
+file still collects, fits the plan, keeps its tests and tags its rules; the task passes only when
+every rule has a test. With `meta.harden: true` (or `RASTER_HARDEN=1`), `raster queue` puts
+`raster harden <M>` after each module's gate and the next module waits on it (`harden.py`): wrong
+versions of each rule are planted in a scratch copy, a test is written for each one the module's
+tests miss, and it is kept in `tests/harden_<m>.py` (frozen: no task delivers it) only if it passes
+on the code, fails on the wrong version, and a checker from another family
+(`meta.workers.checker`) agrees the rule says what it asserts. Both are opt-in until the raster
+bake-off's B4 has measured them.
 A task's `worker` is its starting tier *and* its floor — assign it by
 cost-of-error (see the planning playbook). `plan` launches an interactive Claude
 session seeded with the planning playbook (or `--no-launch` to drive it by hand).
